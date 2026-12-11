@@ -1,11 +1,20 @@
-import { createDefaultConfig, DEFAULT_CARD, DEFAULT_PRINT } from './defaults';
+import {
+  createDefaultConfig,
+  DEFAULT_CARD,
+  DEFAULT_CARD_BACKGROUND,
+  DEFAULT_PRINT,
+} from './defaults';
 import type {
   AppConfig,
   BackgroundImage,
+  CardBackground,
   CardSize,
   FitMode,
+  FontFamily,
+  ImageLayer,
   Orientation,
   PrintSettings,
+  TextLayer,
   TextTemplate,
 } from './types';
 import { FONT_FAMILIES } from './types';
@@ -34,8 +43,11 @@ export const STORAGE_VERSION = 1;
 export const MAX_PERSISTED_IMAGE_CHARS = 2_500_000;
 
 const MAX_NAMES_TEXT_CHARS = 50_000;
+/** Upper bound for inherited layers, so a payload can never grow unbounded. */
+export const MAX_LAYERS = 50;
 const VALID_FAMILIES = new Set<string>(FONT_FAMILIES);
 const VALID_FIT = new Set<FitMode>(['cover', 'contain']);
+const DEFAULT_LAYER_FAMILY: FontFamily = FONT_FAMILIES[0];
 
 export interface PersistedPayload {
   version: number;
@@ -147,6 +159,86 @@ function sanitizeTemplate(raw: unknown, card: CardSize): TextTemplate {
   };
 }
 
+/**
+ * Sanitises one inherited text layer field by field, following the same
+ * pattern as `sanitizeTemplate`. Entries that are not plain objects, or that
+ * lack a usable id, are dropped instead of breaking the editor.
+ */
+function sanitizeTextLayer(raw: unknown): TextLayer | null {
+  if (!isRecord(raw)) return null;
+  if (typeof raw.id !== 'string' || raw.id.length === 0) return null;
+
+  const family =
+    typeof raw.fontFamily === 'string' && VALID_FAMILIES.has(raw.fontFamily)
+      ? (raw.fontFamily as FontFamily)
+      : DEFAULT_LAYER_FAMILY;
+
+  return {
+    id: raw.id,
+    text: typeof raw.text === 'string' ? raw.text : '',
+    fontFamily: family,
+    fontSizePt: clampNumber(raw.fontSizePt, 18, 1, 500),
+    color:
+      typeof raw.color === 'string' && isHexColor(raw.color)
+        ? raw.color
+        : DEFAULT_CARD_BACKGROUND.colorHex,
+    bold: fontSupportsBold(family) && bool(raw.bold, false),
+    italic: fontSupportsItalic(family) && bool(raw.italic, false),
+    rotationDeg: clampNumber(raw.rotationDeg, 0, -360, 360),
+    xMm: clampNumber(raw.xMm, 0, -1000, 1000),
+    yMm: clampNumber(raw.yMm, 0, -1000, 1000),
+  };
+}
+
+/** Sanitises one decorative image layer; broken entries are dropped. */
+function sanitizeImageLayer(raw: unknown): ImageLayer | null {
+  if (!isRecord(raw)) return null;
+  if (typeof raw.id !== 'string' || raw.id.length === 0) return null;
+  if (typeof raw.dataUrl !== 'string' || !raw.dataUrl.startsWith('data:image/')) {
+    return null;
+  }
+  if (raw.mimeType !== 'image/png' && raw.mimeType !== 'image/jpeg') {
+    return null;
+  }
+  return {
+    id: raw.id,
+    dataUrl: raw.dataUrl,
+    mimeType: raw.mimeType,
+    xMm: clampNumber(raw.xMm, 0, -1000, 1000),
+    yMm: clampNumber(raw.yMm, 0, -1000, 1000),
+    widthMm: clampNumber(raw.widthMm, 0, 0, 1000),
+    heightMm: clampNumber(raw.heightMm, 0, 0, 1000),
+  };
+}
+
+/**
+ * Migrates the layer arrays: payloads saved by older versions of the app have
+ * no arrays at all, and corrupted entries are discarded one by one.
+ */
+function sanitizeLayerList<T>(
+  raw: unknown,
+  sanitize: (entry: unknown) => T | null,
+): T[] {
+  if (!Array.isArray(raw)) return [];
+  const layers: T[] = [];
+  for (const entry of raw) {
+    const layer = sanitize(entry);
+    if (layer) layers.push(layer);
+    if (layers.length >= MAX_LAYERS) break;
+  }
+  return layers;
+}
+
+/** Old payloads without this field migrate to the image background mode. */
+function sanitizeCardBackground(raw: unknown): CardBackground {
+  const kind = isRecord(raw) && raw.kind === 'color' ? 'color' : 'image';
+  const colorHex =
+    isRecord(raw) && typeof raw.colorHex === 'string' && isHexColor(raw.colorHex)
+      ? raw.colorHex
+      : DEFAULT_CARD_BACKGROUND.colorHex;
+  return { kind, colorHex };
+}
+
 export function sanitizeImage(raw: unknown): BackgroundImage | null {
   if (!isRecord(raw)) return null;
   const dataUrl = raw.dataUrl;
@@ -194,6 +286,9 @@ export function sanitizeConfig(raw: unknown): AppConfig {
       typeof raw.namesText === 'string'
         ? raw.namesText.slice(0, MAX_NAMES_TEXT_CHARS)
         : defaults.namesText,
+    extraTexts: sanitizeLayerList(raw.extraTexts, sanitizeTextLayer),
+    extraImages: sanitizeLayerList(raw.extraImages, sanitizeImageLayer),
+    cardBackground: sanitizeCardBackground(raw.cardBackground),
   };
 }
 

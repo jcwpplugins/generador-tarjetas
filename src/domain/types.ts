@@ -86,6 +86,54 @@ export interface TextTemplate {
   allowOverflow: boolean;
 }
 
+/**
+ * Extra static text layer. Layers are inherited by every card: they belong to
+ * the design, not to the per-card content (the name remains the only variable
+ * text). Coordinates follow the same convention as `TextTemplate`: millimetres
+ * from the card's top-left corner, clockwise rotation in degrees.
+ */
+export interface TextLayer {
+  id: string;
+  text: string;
+  fontFamily: FontFamily;
+  fontSizePt: number;
+  color: string;
+  bold: boolean;
+  italic: boolean;
+  /** Clockwise rotation in degrees. */
+  rotationDeg: number;
+  /** Anchor X in mm from the card's left edge. */
+  xMm: number;
+  /** Anchor Y in mm from the card's top edge. */
+  yMm: number;
+}
+
+/**
+ * Decorative image layer inherited by every card. Position and size are in
+ * millimetres, relative to the card's top-left corner.
+ */
+export interface ImageLayer {
+  id: string;
+  dataUrl: string;
+  mimeType: ImageMime;
+  /** Left edge X in mm from the card's left edge. */
+  xMm: number;
+  /** Top edge Y in mm from the card's top edge. */
+  yMm: number;
+  widthMm: number;
+  heightMm: number;
+}
+
+/**
+ * General card background: either the uploaded image or a solid colour.
+ * In 'color' mode no background image is required to export.
+ */
+export interface CardBackground {
+  kind: 'image' | 'color';
+  /** Solid colour used when `kind` is 'color'. Hexadecimal format. */
+  colorHex: string;
+}
+
 export interface AppConfig {
   image: BackgroundImage | null;
   card: CardSize;
@@ -93,6 +141,12 @@ export interface AppConfig {
   template: TextTemplate;
   fitMode: FitMode;
   namesText: string;
+  /** Inherited static text layers (identical in every card). */
+  extraTexts: TextLayer[];
+  /** Inherited decorative image layers (identical in every card). */
+  extraImages: ImageLayer[];
+  /** General card background: image or solid colour. */
+  cardBackground: CardBackground;
 }
 
 /** Rectangle in mm. `x`/`y` is the top-left corner. */
@@ -196,6 +250,12 @@ export interface ResolvedText {
 
 export interface ResolvedCard extends CardPlacement {
   text: ResolvedText;
+  /** Inherited text layers; identical in every card of the document. */
+  extraTexts: TextLayer[];
+  /** Inherited image layers; identical in every card of the document. */
+  extraImages: ImageLayer[];
+  /** Inherited card background (image mode or solid colour). */
+  background: CardBackground;
 }
 
 export interface PreparedDocument {

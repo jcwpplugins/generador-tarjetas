@@ -43,27 +43,53 @@ export function prepareDocument(
   });
   const issues: ValidationIssue[] = [];
 
-  // Image ---------------------------------------------------------------
-  if (!config.image) {
+  // Card background -----------------------------------------------------
+  const background = config.cardBackground;
+  const backgroundKind =
+    background !== null && (background.kind === 'image' || background.kind === 'color')
+      ? background.kind
+      : null;
+  if (backgroundKind === null) {
     issue(
       issues,
       'error',
-      'image-missing',
-      'image',
-      'Selecciona una imagen de fondo PNG o JPG antes de exportar el PDF.',
+      'card-background-invalid',
+      'cardBackground',
+      'El fondo de la tarjeta debe ser una imagen o un color sólido.',
     );
-  } else if (
-    !config.image.dataUrl.startsWith('data:image/') ||
-    config.image.widthPx <= 0 ||
-    config.image.heightPx <= 0
-  ) {
+  } else if (backgroundKind === 'color' && !isHexColor(background.colorHex)) {
     issue(
       issues,
       'error',
-      'image-invalid',
-      'image',
-      'La imagen seleccionada no es válida. Vuelve a cargar un archivo PNG o JPG.',
+      'card-background-invalid',
+      'cardBackground.colorHex',
+      'El color de fondo no es un valor hexadecimal válido.',
     );
+  }
+
+  // Image (only required while the background mode is 'image') --------------
+  if (backgroundKind !== 'color') {
+    if (!config.image) {
+      issue(
+        issues,
+        'error',
+        'image-missing',
+        'image',
+        'Selecciona una imagen de fondo PNG o JPG antes de exportar el PDF.',
+      );
+    } else if (
+      !config.image.dataUrl.startsWith('data:image/') ||
+      config.image.widthPx <= 0 ||
+      config.image.heightPx <= 0
+    ) {
+      issue(
+        issues,
+        'error',
+        'image-invalid',
+        'image',
+        'La imagen seleccionada no es válida. Vuelve a cargar un archivo PNG o JPG.',
+      );
+    }
   }
 
   // Names ---------------------------------------------------------------
@@ -259,6 +285,113 @@ export function prepareDocument(
     );
   }
 
+  // Extra layers ---------------------------------------------------------
+  // Layers are inherited by every card, so a problem in one of them affects
+  // the whole document. Empty texts are a non-blocking warning; structurally
+  // broken layers are reported as errors, like the template checks above.
+  for (let i = 0; i < config.extraTexts.length; i += 1) {
+    const layer = config.extraTexts[i];
+    const field = `extraTexts[${i}]`;
+    if (typeof layer.text !== 'string' || layer.text.trim().length === 0) {
+      issue(
+        issues,
+        'warning',
+        'layers-empty',
+        `${field}.text`,
+        'Hay una capa de texto vacía; no se dibujará en las tarjetas.',
+      );
+    }
+    if (!VALID_FAMILIES.has(layer.fontFamily)) {
+      issue(
+        issues,
+        'error',
+        'font-invalid',
+        `${field}.fontFamily`,
+        'La familia tipográfica de una capa de texto no es válida.',
+      );
+    }
+    if (!isHexColor(layer.color)) {
+      issue(
+        issues,
+        'error',
+        'color-invalid',
+        `${field}.color`,
+        'El color de una capa de texto no es un valor hexadecimal válido.',
+      );
+    }
+    if (
+      !Number.isFinite(layer.fontSizePt) ||
+      layer.fontSizePt <= 0 ||
+      layer.fontSizePt > 500
+    ) {
+      issue(
+        issues,
+        'error',
+        'fontsize-invalid',
+        `${field}.fontSizePt`,
+        'El tamaño de fuente de una capa de texto debe estar entre 1 y 500 puntos.',
+      );
+    }
+    if (!Number.isFinite(layer.rotationDeg)) {
+      issue(
+        issues,
+        'error',
+        'rotation-invalid',
+        `${field}.rotationDeg`,
+        'La rotación de una capa de texto debe ser un número.',
+      );
+    }
+    if (!Number.isFinite(layer.xMm) || !Number.isFinite(layer.yMm)) {
+      issue(
+        issues,
+        'error',
+        'position-invalid',
+        field,
+        'Las coordenadas de una capa de texto deben ser números.',
+      );
+    } else if (
+      layer.xMm < -1e-6 ||
+      layer.yMm < -1e-6 ||
+      layer.xMm > config.card.widthMm + 1e-6 ||
+      layer.yMm > config.card.heightMm + 1e-6
+    ) {
+      issue(
+        issues,
+        'warning',
+        'layers-out-of-card',
+        field,
+        'Una capa de texto queda fuera de los límites de la tarjeta.',
+      );
+    }
+  }
+  for (let i = 0; i < config.extraImages.length; i += 1) {
+    const layer = config.extraImages[i];
+    const field = `extraImages[${i}]`;
+    if (
+      !Number.isFinite(layer.widthMm) ||
+      !Number.isFinite(layer.heightMm) ||
+      layer.widthMm <= 0 ||
+      layer.heightMm <= 0
+    ) {
+      issue(
+        issues,
+        'error',
+        'image-layer-invalid',
+        field,
+        'Una capa de imagen tiene dimensiones no positivas; ajústalas o quítala.',
+      );
+    }
+    if (!Number.isFinite(layer.xMm) || !Number.isFinite(layer.yMm)) {
+      issue(
+        issues,
+        'error',
+        'position-invalid',
+        field,
+        'Las coordenadas de una capa de imagen deben ser números.',
+      );
+    }
+  }
+
   if (layout.error) {
     issue(issues, 'error', 'layout-error', 'layout', layout.error);
   }
@@ -327,6 +460,11 @@ export function prepareDocument(
           ...card,
           name,
           text: resolveText(name, template, config.card, { metrics }),
+          // Layers and background are inherited: every card shares the very
+          // same design, only the name changes.
+          extraTexts: config.extraTexts,
+          extraImages: config.extraImages,
+          background: config.cardBackground,
         };
       });
       pages.push(resolvedPage);
@@ -342,7 +480,11 @@ export function prepareDocument(
   };
 
   const hasErrors = issues.some((entry) => entry.severity === 'error');
-  const canExport = !hasErrors && !layout.error && config.image !== null && names.length > 0;
+  // In 'color' background mode the card background does not depend on an
+  // image, so the export is not blocked by a missing one.
+  const backgroundReady =
+    backgroundKind === 'color' || config.image !== null;
+  const canExport = !hasErrors && !layout.error && backgroundReady && names.length > 0;
 
   return {
     config,

@@ -1,7 +1,23 @@
-import type { AppConfig, CardSize, PrintSettings } from './types';
+import type {
+  AppConfig,
+  CardBackground,
+  CardSize,
+  ImageLayer,
+  PrintSettings,
+  TextLayer,
+} from './types';
 import { createDefaultTemplate } from './typography';
 
 export const DEFAULT_CARD: CardSize = { widthMm: 50, heightMm: 70 };
+
+/**
+ * Default card background: the classic image mode, with a white colour used
+ * as the fallback when the user picks the solid-colour mode.
+ */
+export const DEFAULT_CARD_BACKGROUND: CardBackground = {
+  kind: 'image',
+  colorHex: '#ffffff',
+};
 
 export const DEFAULT_PRINT: PrintSettings = {
   paper: 'A4',
@@ -26,7 +42,19 @@ export const SAMPLE_NAMES = [
   'Benjamín',
 ].join('\n');
 
+/**
+ * A brand-new user starts without extra layers: the per-card name remains the
+ * only content. Returns fresh arrays on every call so configs never share them.
+ */
+export function createDefaultLayers(): {
+  extraTexts: TextLayer[];
+  extraImages: ImageLayer[];
+} {
+  return { extraTexts: [], extraImages: [] };
+}
+
 export function createDefaultConfig(): AppConfig {
+  const layers = createDefaultLayers();
   return {
     image: null,
     card: { ...DEFAULT_CARD },
@@ -34,6 +62,9 @@ export function createDefaultConfig(): AppConfig {
     template: createDefaultTemplate(DEFAULT_CARD),
     fitMode: 'cover',
     namesText: SAMPLE_NAMES,
+    extraTexts: layers.extraTexts,
+    extraImages: layers.extraImages,
+    cardBackground: { ...DEFAULT_CARD_BACKGROUND },
   };
 }
 
