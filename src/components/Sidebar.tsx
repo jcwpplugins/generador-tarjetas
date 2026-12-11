@@ -38,6 +38,7 @@ import { FontPicker } from './FontPicker';
 import { Collapsible, IssueList, NumberField, Section, Segmented, Toggle } from './ui';
 
 const CARD_PRESETS: { label: string; widthMm: number; heightMm: number }[] = [
+  { label: '50 × 70', widthMm: 50, heightMm: 70 },
   { label: '100 × 100', widthMm: 100, heightMm: 100 },
   { label: '85 × 55', widthMm: 85, heightMm: 55 },
   { label: '50 × 50', widthMm: 50, heightMm: 50 },

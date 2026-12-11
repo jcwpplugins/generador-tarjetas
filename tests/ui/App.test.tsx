@@ -53,23 +53,29 @@ describe('application interface', () => {
     vi.clearAllMocks();
   });
 
-  it('shows the 10-name / 4-per-sheet / 3-page summary on startup', async () => {
+  it('shows the 10-name / 12-per-sheet / 1-page summary on startup', async () => {
     await renderApp();
     const summary = screen.getByLabelText('Resumen del documento');
     expect(summary).toHaveTextContent('10 nombres');
-    expect(summary).toHaveTextContent('4 por hoja');
-    expect(summary).toHaveTextContent('3 páginas');
+    expect(summary).toHaveTextContent('12 por hoja');
+    expect(summary).toHaveTextContent('1 página');
     expect(screen.getByRole('heading', { name: 'Vista previa' })).toBeInTheDocument();
-    expect(screen.getByText('Página 1 de 3')).toBeInTheDocument();
+    expect(screen.getByText('Página 1 de 1')).toBeInTheDocument();
   });
 
-  it('renders four cards on the first preview page with the inherited style', async () => {
+  it('renders all ten cards on the first preview page with the inherited style', async () => {
     const { container } = await renderApp();
     expect(pageNames(container)).toEqual([
       'María',
       'Carlos',
       'Valentina',
       'Santiago',
+      'Luciana',
+      'Mateo',
+      'Camila',
+      'Daniel',
+      'Sofía',
+      'Benjamín',
     ]);
 
     const firstPage = container.querySelector('.page-sheet .page-svg');
@@ -143,17 +149,17 @@ describe('application interface', () => {
     expect(screen.getByText('Tu vista previa aparecerá aquí')).toBeInTheDocument();
   });
 
-  it('recomputes to 3 landscape pages for 10 names', async () => {
+  it('recomputes to 1 landscape page for 10 names', async () => {
     await renderApp();
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Horizontal' }));
 
     await waitFor(() => {
       expect(screen.getByLabelText('Resumen del documento')).toHaveTextContent(
-        '3 páginas',
+        '1 página',
       );
     });
-    expect(screen.getByText('Página 1 de 3')).toBeInTheDocument();
+    expect(screen.getByText('Página 1 de 1')).toBeInTheDocument();
     expect(screen.getByText(/A4 horizontal/i)).toBeInTheDocument();
   });
 
@@ -219,7 +225,7 @@ describe('application interface', () => {
     await waitFor(() => {
       expect(
         screen.getByRole('spinbutton', { name: /Posición X/i }),
-      ).toHaveValue(50.5);
+      ).toHaveValue(25.5);
     });
   });
 
@@ -261,10 +267,10 @@ describe('application interface', () => {
     await waitFor(() => {
       expect(
         screen.getByRole('spinbutton', { name: /Posición X/i }),
-      ).toHaveValue(55);
+      ).toHaveValue(27.5);
       expect(
         screen.getByRole('spinbutton', { name: /Posición Y/i }),
-      ).toHaveValue(75);
+      ).toHaveValue(52.5);
     });
   });
 

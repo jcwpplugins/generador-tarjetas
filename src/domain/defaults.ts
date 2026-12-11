@@ -1,7 +1,7 @@
 import type { AppConfig, CardSize, PrintSettings } from './types';
 import { createDefaultTemplate } from './typography';
 
-export const DEFAULT_CARD: CardSize = { widthMm: 100, heightMm: 100 };
+export const DEFAULT_CARD: CardSize = { widthMm: 50, heightMm: 70 };
 
 export const DEFAULT_PRINT: PrintSettings = {
   paper: 'A4',

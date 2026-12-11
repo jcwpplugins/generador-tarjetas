@@ -20,18 +20,18 @@ function build(mutate: (config: AppConfig) => void = () => undefined): AppConfig
 }
 
 describe('prepareDocument · validation and inheritance integration', () => {
-  it('prepares the default 10-name document as 3 A4 pages of 4 cards', () => {
+  it('prepares the default 10-name document as a single A4 page', () => {
     const prepared = prepareDocument(build());
     expect(prepared.canExport).toBe(true);
     expect(prepared.names).toHaveLength(10);
     expect(prepared.summary).toMatchObject({
       nameCount: 10,
-      capacity: 4,
-      pageCount: 3,
-      columns: 2,
-      rows: 2,
+      capacity: 12,
+      pageCount: 1,
+      columns: 3,
+      rows: 4,
     });
-    expect(prepared.pages.map((page) => page.length)).toEqual([4, 4, 2]);
+    expect(prepared.pages.map((page) => page.length)).toEqual([10]);
     expect(prepared.pages.flatMap((page) => page.map((card) => card.name))).toEqual(
       prepared.names,
     );
@@ -48,7 +48,7 @@ describe('prepareDocument · validation and inheritance integration', () => {
       current.template.vAlign = 'bottom';
       current.template.rotationDeg = 12;
       current.template.xMm = 12;
-      current.template.yMm = 88;
+      current.template.yMm = 58;
       current.template.maxWidthMm = 70;
     });
     const prepared = prepareDocument(config);
@@ -58,7 +58,7 @@ describe('prepareDocument · validation and inheritance integration', () => {
       // Geometry differences are allowed because names can be auto-fitted,
       // but every card uses the same inherited family/colour/alignment.
       expect(card.text.anchorXmm).toBeCloseTo(12, 6);
-      expect(card.text.anchorYmm).toBeCloseTo(88, 6);
+      expect(card.text.anchorYmm).toBeCloseTo(58, 6);
     }
     const colors = new Set(cards.map(() => prepared.config.template.color));
     expect(colors).toEqual(new Set(['#facc15']));
@@ -158,7 +158,12 @@ describe('prepareDocument · validation and inheritance integration', () => {
   });
 
   it('allows export with warnings (for example the relaxed side margin)', () => {
-    const prepared = prepareDocument(build());
+    // The relaxed-margin warning only triggers with the 100 × 100 acceptance size.
+    const prepared = prepareDocument(
+      build((current) => {
+        current.card = { widthMm: 100, heightMm: 100 };
+      }),
+    );
     expect(prepared.issues.some((entry) => entry.severity === 'warning')).toBe(true);
     expect(prepared.issues.some((entry) => entry.severity === 'error')).toBe(false);
     expect(prepared.canExport).toBe(true);
@@ -218,19 +223,19 @@ describe('prepareDocument · validation and inheritance integration', () => {
     );
   });
 
-  it('produces exactly three pages for 10 names without empty pages', () => {
+  it('produces exactly one page for 10 names without empty pages', () => {
     const prepared = prepareDocument(build());
-    expect(prepared.pages).toHaveLength(3);
-    expect(prepared.pages[2]).toHaveLength(2);
+    expect(prepared.pages).toHaveLength(1);
+    expect(prepared.pages[0]).toHaveLength(10);
     expect(prepared.pages.every((page) => page.length > 0)).toBe(true);
   });
 
-  it('changes the number of pages when the orientation changes', () => {
+  it('changes the capacity when the orientation changes', () => {
     const prepared = prepareDocument(
       build((current) => (current.print.orientation = 'landscape')),
     );
     expect(prepared.layout.page).toEqual({ widthMm: 297, heightMm: 210 });
-    expect(prepared.summary.capacity).toBe(4);
-    expect(prepared.summary.pageCount).toBe(3);
+    expect(prepared.summary.capacity).toBe(10);
+    expect(prepared.summary.pageCount).toBe(1);
   });
 });

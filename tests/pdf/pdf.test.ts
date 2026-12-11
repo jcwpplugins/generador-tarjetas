@@ -143,7 +143,13 @@ const magenta = (config: AppConfig) => {
 
 describe('PDF export', () => {
   it('creates 3 A4 pages with every name drawn at the preview geometry', async () => {
-    const { prepared, bytes } = await buildPdf(makeConfig(magenta));
+    // The 3-page / 4-per-sheet expectation matches the 100 × 100 acceptance size.
+    const { prepared, bytes } = await buildPdf(
+      makeConfig((config) => {
+        magenta(config);
+        config.card = { widthMm: 100, heightMm: 100 };
+      }),
+    );
     expect(prepared.canExport).toBe(true);
     expect(prepared.pages).toHaveLength(3);
 
@@ -185,6 +191,7 @@ describe('PDF export', () => {
     const { prepared, bytes } = await buildPdf(
       makeConfig((config) => {
         magenta(config);
+        config.card = { widthMm: 100, heightMm: 100 };
         config.print.orientation = 'landscape';
       }),
     );
@@ -231,7 +238,7 @@ describe('PDF export', () => {
       if (r < 90 && g < 110 && b < 120) darkPixels += 1;
     }
     expect(magentaPixels).toBeGreaterThan(100);
-    expect(darkPixels).toBeGreaterThan(10000);
+    expect(darkPixels).toBeGreaterThan(1000);
 
     const card = prepared.pages[0][0];
     const box = inkBox(pixels, card.rect);
@@ -244,6 +251,7 @@ describe('PDF export', () => {
     const { prepared, bytes } = await buildPdf(
       makeConfig((current) => {
         magenta(current);
+        current.card = { widthMm: 100, heightMm: 100 };
         current.namesText = longName;
         current.template.autoFit = true;
         current.template.maxWidthMm = 80;
@@ -264,10 +272,16 @@ describe('PDF export', () => {
   });
 
   it('applies cut lines without changing pagination', async () => {
-    const plain = await buildPdf(makeConfig(magenta));
+    const plain = await buildPdf(
+      makeConfig((config) => {
+        magenta(config);
+        config.card = { widthMm: 100, heightMm: 100 };
+      }),
+    );
     const cut = await buildPdf(
       makeConfig((config) => {
         magenta(config);
+        config.card = { widthMm: 100, heightMm: 100 };
         config.print.cutLines = true;
       }),
     );

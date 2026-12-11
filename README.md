@@ -72,7 +72,7 @@ El resultado queda en `dist/`.
 ## Uso rápido
 
 1. Revisa o sustituye la **imagen de fondo** en el panel izquierdo.
-2. Ajusta **Tamaño de la tarjeta** (por defecto `100 × 100 mm`).
+2. Ajusta **Tamaño de la tarjeta** (por defecto `50 × 70 mm`).
 3. Escribe los nombres en **Lista de nombres**, uno por línea.
 4. Configura **Impresión**: orientación, margen, separaciones, centrado y cortes.
 5. En **Tipografía y posición**, edita el nombre de muestra: fuente, color y tamaño.
