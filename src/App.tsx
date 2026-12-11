@@ -20,8 +20,12 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import { Sidebar, type StepId } from './components/Sidebar';
 import { CardEditor } from './components/CardEditor';
+import {
+  PANEL_ITEMS,
+  PropertiesPanel,
+  type PanelId,
+} from './components/PropertiesPanel';
 import { PagePreview, PageThumbnails } from './components/PagePreview';
 import { StatusPill } from './components/ui';
 import { createDefaultConfig } from './domain/defaults';
@@ -83,8 +87,8 @@ export default function App() {
   const [showGuides, setShowGuides] = useState(true);
   const [showThumbs, setShowThumbs] = useState(true);
   const [toast, setToast] = useState<ToastState | null>(null);
-  const [selectedId, setSelectedId] = useState<string | null>('name');
-  const [step, setStep] = useState<StepId>('fondo');
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [panel, setPanel] = useState<PanelId | null>(null);
   const [imageStoreAvailable] = useState(() => isImageStoreAvailable());
   // Nothing is saved until the stored image has been read back; otherwise the
   // initial (image-less) state would overwrite it.
@@ -294,7 +298,23 @@ export default function App() {
 
   function handleSelect(id: string | null) {
     setSelectedId(id);
-    if (id) setStep('textos');
+    // Selecting on the card never opens the element list; it only closes it.
+    setPanel((current) => (current === 'textos' ? null : current));
+  }
+
+  function togglePanel(id: PanelId) {
+    if (panel === id) {
+      setPanel(null);
+      return;
+    }
+    setPanel(id);
+    if (id === 'textos') {
+      setSelectedId((current) => current ?? 'name');
+    }
+  }
+
+  function closePanel() {
+    setPanel(null);
   }
 
   function patchBackground(patch: Partial<CardBackground>) {    setConfig((current) => ({
@@ -553,59 +573,51 @@ export default function App() {
           </StatusPill>
         </div>
 
+        <nav className="appbar-nav" aria-label="Secciones de configuración">
+          {PANEL_ITEMS.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={`appbar-icon${panel === item.id ? ' is-active' : ''}`}
+              aria-pressed={panel === item.id}
+              aria-label={item.label}
+              title={item.hint}
+              onClick={() => togglePanel(item.id)}
+            >
+              {item.icon}
+            </button>
+          ))}
+        </nav>
+
         <div className="topbar-actions">
-          <button type="button" className="btn btn-secondary" onClick={handleGenerate} aria-label="Generar vista previa">
-            <Wand2 size={16} />
-            <span className="btn-label-long">Generar vista previa</span>
-            <span className="btn-label-short">Vista previa</span>
+          <button
+            type="button"
+            className="icon-button"
+            onClick={handleGenerate}
+            aria-label="Generar vista previa"
+            title="Generar vista previa"
+          >
+            <Wand2 size={18} />
           </button>
           <button
             type="button"
-            className="btn btn-primary"
+            className="btn btn-primary btn-export"
             onClick={handleExport}
             disabled={exporting}
+            aria-label="Exportar PDF"
+            title="Exportar PDF"
           >
             {exporting ? (
               <Loader2 size={16} className="spin" />
             ) : (
               <Download size={16} />
             )}
-            {exporting ? 'Generando…' : 'Exportar PDF'}
+            <span className="btn-export-label">PDF</span>
           </button>
         </div>
       </header>
 
       <main className="workspace">
-        <Sidebar
-          config={config}
-          prepared={prepared}
-          metrics={metrics}
-          imageLoading={imageLoading}
-          imageError={imageError}
-          sampleLoading={sampleLoading}
-          selectedId={selectedId}
-          exporting={exporting}
-          step={step}
-          onStepChange={setStep}
-          onSelect={handleSelect}
-          onPickFile={handlePickFile}
-          onLoadSample={handleLoadSample}
-          onRemoveImage={handleRemoveImage}
-          onAddText={addTextLayer}
-          onAddImage={addImageLayer}
-          onRemoveLayer={removeLayer}
-          onPatchConfig={patchConfig}
-          onPatchCard={patchCard}
-          onPatchPrint={patchPrint}
-          onPatchTemplate={patchTemplate}
-          onPatchTextLayer={patchTextLayer}
-          onPatchImageLayer={patchImageLayer}
-          onPatchBackground={patchBackground}
-          onResetTemplate={resetTemplate}
-          onResetConfig={handleResetConfig}
-          onExport={handleExport}
-        />
-
         <div className="stage">
           <div className="stage-inner">
             <section className="editor-panel" aria-label="Editor de la tarjeta modelo">
@@ -628,6 +640,10 @@ export default function App() {
                 onTemplateChange={patchTemplate}
                 onTextLayerChange={patchTextLayer}
                 onImageLayerChange={patchImageLayer}
+                onAddText={addTextLayer}
+                onAddImage={addImageLayer}
+                onRemoveLayer={removeLayer}
+                onResetTemplate={resetTemplate}
               />
               <div className="inheritance-note">
                 <Info size={15} />
@@ -816,6 +832,34 @@ export default function App() {
             </section>
           </div>
         </div>
+
+        <PropertiesPanel
+          panel={panel}
+          onClose={closePanel}
+          config={config}
+          prepared={prepared}
+          metrics={metrics}
+          imageLoading={imageLoading}
+          imageError={imageError}
+          sampleLoading={sampleLoading}
+          selectedId={selectedId}
+          exporting={exporting}
+          onSelect={handleSelect}
+          onPickFile={handlePickFile}
+          onLoadSample={handleLoadSample}
+          onRemoveImage={handleRemoveImage}
+          onAddImage={addImageLayer}
+          onRemoveLayer={removeLayer}
+          onPatchConfig={patchConfig}
+          onPatchCard={patchCard}
+          onPatchPrint={patchPrint}
+          onPatchTemplate={patchTemplate}
+          onPatchTextLayer={patchTextLayer}
+          onPatchImageLayer={patchImageLayer}
+          onPatchBackground={patchBackground}
+          onResetConfig={handleResetConfig}
+          onExport={handleExport}
+        />
       </main>
 
       {toast ? (

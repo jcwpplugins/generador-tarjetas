@@ -66,6 +66,52 @@ export function Collapsible({
   );
 }
 
+export function RangeField({
+  label,
+  value,
+  onChange,
+  min = 0,
+  max = 100,
+  step = 5,
+  unit = '%',
+  ariaLabel,
+}: {
+  label: string;
+  value: number;
+  onChange: (value: number) => void;
+  min?: number;
+  max?: number;
+  step?: number;
+  unit?: string;
+  ariaLabel?: string;
+}) {
+  const id = useId();
+  return (
+    <div className="field">
+      <div className="range-head">
+        <label className="field-label" htmlFor={id}>
+          {label}
+        </label>
+        <span className="range-value">
+          {value}
+          {unit}
+        </span>
+      </div>
+      <input
+        id={id}
+        type="range"
+        className="range-input"
+        value={value}
+        min={min}
+        max={max}
+        step={step}
+        aria-label={ariaLabel ?? label}
+        onChange={(event) => onChange(Number(event.target.value))}
+      />
+    </div>
+  );
+}
+
 export function NumberField({
   label,
   value,

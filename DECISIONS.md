@@ -277,14 +277,16 @@ no garantiza geometría física. La combinación cubre el recorrido completo.
 - **Resolución:** modelo de dominio con `TextLayer`, `ImageLayer` y `CardBackground`
   (T9.1); render de capas y fondo por color en la vista previa SVG y el PDF (T9.2);
   editor con lista de elementos, selección e inspector contextual, arrastre y
-  teclado de la capa seleccionada (T9.3); panel lateral en pasos Fondo → Tamaño y
-  hoja → Textos → Exportar con lo avanzado en un desplegable (T9.4); tiradores de
+  teclado de la capa seleccionada (T9.3); barra superior de iconos y panel de
+  propiedades contextual que solo aparece al seleccionar (T9.4); tiradores de
   tamaño en las esquinas y de rotación sobre el elemento seleccionado, también para
   imágenes (T9.6), con volteo H/V y rotación continua; recorte por desbordamiento y
   transparencia por elemento (T9.7).
 - **Comprobado:** `npx tsc --noEmit` sin errores, **129 pruebas en 10 archivos** en
-  verde y `npm run build` limpio. La revisión visual en navegador queda pendiente de
-  la aprobación del usuario, y no se ha hecho `git push`.
+  verde y `npm run build` limpio. Revisión visual en navegador a 663 px: barra de
+  iconos, tarjeta modelo primero, panel inferior con solo las opciones del elemento
+  seleccionado y cierre correcto; el layout de escritorio no se pudo ver a ese
+  ancho. No se ha hecho `git push`.
 
 ## Riesgos y mitigaciones
 

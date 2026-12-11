@@ -37,18 +37,18 @@ async function renderApp() {
   return result;
 }
 
-function openPositionFields() {
-  const details = screen.getByText('Posición y rotación').closest('details');
-  if (!details) throw new Error('No se encontró el desplegable de posición.');
-  details.open = true;
-  return details;
+async function openProp(label: string) {
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: label }));
+}
+
+async function openPositionFields() {
+  await openProp('Posición y rotación');
 }
 
 async function openStep(label: string) {
   const user = userEvent.setup();
-  await user.click(
-    screen.getByRole('button', { name: new RegExp(`^\\d\\s*${label}$`) }),
-  );
+  await user.click(screen.getByRole('button', { name: label }));
 }
 
 function mockEditorRect(editor: SVGSVGElement) {
@@ -166,7 +166,7 @@ describe('application interface', () => {
 
   it('updates the page count when names change and ignores blank lines', async () => {
     const { container } = await renderApp();
-    await openStep('Textos');
+    await openStep('Nombres');
     const textarea = screen.getByRole('textbox', { name: /Lista de nombres/i });
     fireEvent.change(textarea, { target: { value: 'María\n\n  \nCarlos' } });
 
@@ -182,7 +182,7 @@ describe('application interface', () => {
 
   it('shows a validation error when the name list is empty', async () => {
     await renderApp();
-    await openStep('Textos');
+    await openStep('Nombres');
     const textarea = screen.getByRole('textbox', { name: /Lista de nombres/i });
     fireEvent.change(textarea, { target: { value: '' } });
 
@@ -211,10 +211,12 @@ describe('application interface', () => {
 
   it('updates the preview text colour, weight and font family immediately', async () => {
     const { container } = await renderApp();
-    await openStep('Textos');
+    await openStep('Elementos');
     const user = userEvent.setup();
+    await openProp('Color');
     const colour = screen.getByRole('textbox', { name: /Color hexadecimal/i });
     fireEvent.change(colour, { target: { value: '#ff0000' } });
+    await openProp('Fuente');
     await user.click(screen.getByRole('button', { name: 'Negrita' }));
     await user.click(screen.getByRole('button', { name: /Familia/ }));
     await user.click(screen.getByRole('option', { name: 'Montserrat' }));
@@ -231,7 +233,7 @@ describe('application interface', () => {
 
   it('previews every font in its own typeface and disables unsupported styles', async () => {
     const { container } = await renderApp();
-    await openStep('Textos');
+    await openStep('Elementos');
     const user = userEvent.setup();
     const trigger = screen.getByRole('button', { name: /Familia/ });
     expect(trigger).toHaveTextContent('Inter');
@@ -265,8 +267,8 @@ describe('application interface', () => {
 
   it('moves the name with the arrow keys and updates the X coordinate', async () => {
     const { container } = await renderApp();
-    await openStep('Textos');
-    openPositionFields();
+    await openStep('Elementos');
+    await openPositionFields();
     const editor = container.querySelector('.card-editor-svg') as SVGSVGElement;
     expect(editor).not.toBeNull();
     fireEvent.keyDown(editor, { key: 'ArrowRight' });
@@ -280,8 +282,8 @@ describe('application interface', () => {
 
   it('moves the name by dragging it inside the card', async () => {
     const { container } = await renderApp();
-    await openStep('Textos');
-    openPositionFields();
+    await openStep('Elementos');
+    await openPositionFields();
     const editor = container.querySelector('.card-editor-svg') as SVGSVGElement;
     const handle = screen.getByTestId('text-drag-handle');
     Object.assign(editor, {
@@ -324,7 +326,7 @@ describe('application interface', () => {
 
   it('restores the saved configuration after a reload', async () => {
     const first = await renderApp();
-    await openStep('Textos');
+    await openStep('Nombres');
     const textarea = screen.getByRole('textbox', { name: /Lista de nombres/i });
     fireEvent.change(textarea, { target: { value: 'Ana\nLuis' } });
 
@@ -339,7 +341,7 @@ describe('application interface', () => {
 
     first.unmount();
     await renderApp();
-    await openStep('Textos');
+    await openStep('Nombres');
 
     expect(screen.getByLabelText('Resumen del documento')).toHaveTextContent(
       '2 nombres',
@@ -351,7 +353,7 @@ describe('application interface', () => {
 
   it('resets the stored configuration to the defaults', async () => {
     await renderApp();
-    await openStep('Textos');
+    await openStep('Nombres');
     const user = userEvent.setup();
     const textarea = screen.getByRole('textbox', { name: /Lista de nombres/i });
     fireEvent.change(textarea, { target: { value: 'Ana\nLuis' } });
@@ -362,7 +364,7 @@ describe('application interface', () => {
       );
     });
 
-    await openStep('Exportar');
+    await openStep('Revisar');
     await user.click(
       screen.getByRole('button', { name: /Restablecer configuración guardada/i }),
     );
@@ -372,15 +374,15 @@ describe('application interface', () => {
         '10 nombres',
       );
     });
-    await openStep('Textos');
+    await openStep('Nombres');
     expect(screen.getByRole('textbox', { name: /Lista de nombres/i })).toHaveValue(
       createDefaultConfig().namesText,
     );
   });
 
-  it('shows the simplified typography section with position collapsed', async () => {
+  it('shows only the selected element properties in the icon rail', async () => {
     await renderApp();
-    await openStep('Textos');
+    await openStep('Elementos');
     expect(screen.queryByText('Ajuste automático')).not.toBeInTheDocument();
     expect(screen.queryByText('Permitir desbordamiento')).not.toBeInTheDocument();
     expect(screen.queryByText('Alineación horizontal')).not.toBeInTheDocument();
@@ -389,11 +391,14 @@ describe('application interface', () => {
     expect(screen.queryByText('Tamaño mínimo')).not.toBeInTheDocument();
     expect(screen.queryByText('Posición del nombre')).not.toBeInTheDocument();
 
-    const details = screen.getByText('Posición y rotación').closest('details');
-    expect(details).not.toBeNull();
-    expect(details?.open).toBe(false);
+    expect(
+      screen.getByRole('toolbar', { name: 'Propiedades del elemento' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('spinbutton', { name: /Posición X/i }),
+    ).not.toBeInTheDocument();
 
-    openPositionFields();
+    await openPositionFields();
     expect(
       screen.getByRole('spinbutton', { name: /Posición X/i }),
     ).toBeInTheDocument();
@@ -402,15 +407,74 @@ describe('application interface', () => {
     ).toBeInTheDocument();
   });
 
+  it('keeps the global name list out of the element panel and in the header', async () => {
+    vi.mocked(readImageFile).mockResolvedValueOnce({
+      dataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+      mimeType: 'image/png',
+      widthPx: 100,
+      heightPx: 100,
+      fileName: 'figura.png',
+      sizeBytes: 10,
+    });
+    const { container } = await renderApp();
+    await openStep('Elementos');
+    const inputs = container.querySelectorAll('input[type="file"]');
+    fireEvent.change(inputs[0], {
+      target: { files: [new File(['x'], 'figura.png', { type: 'image/png' })] },
+    });
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', { name: /Quitar esta imagen/i }),
+      ).toBeInTheDocument();
+    });
+
+    expect(
+      screen.queryByRole('textbox', { name: /Lista de nombres/i }),
+    ).not.toBeInTheDocument();
+
+    await openStep('Nombres');
+    expect(
+      screen.getByLabelText('Propiedades: Nombres'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('textbox', { name: /Lista de nombres/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('list', { name: 'Elementos de la tarjeta' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('opens the element list only from the header icon and closes it on pick', async () => {
+    await renderApp();
+    await openStep('Elementos');
+    expect(screen.getByLabelText('Propiedades: Elementos')).toBeInTheDocument();
+    expect(
+      document.querySelector('.properties-backdrop'),
+    ).not.toBeInTheDocument();
+
+    const user = userEvent.setup();
+    await user.click(screen.getAllByRole('listitem')[0]);
+
+    await waitFor(() => {
+      expect(
+        screen.queryByLabelText('Propiedades: Elementos'),
+      ).not.toBeInTheDocument();
+    });
+    expect(
+      screen.getByRole('toolbar', { name: 'Propiedades del elemento' }),
+    ).toBeInTheDocument();
+  });
+
   it('adds a text layer, edits it and removes it', async () => {
     const { container } = await renderApp();
-    await openStep('Textos');
+    await openStep('Elementos');
     const user = userEvent.setup();
 
     await user.click(screen.getByRole('button', { name: /Añadir texto/i }));
+    await openProp('Contenido');
     expect(
-      screen.getByRole('list', { name: 'Elementos de la tarjeta' }),
-    ).toHaveTextContent('Texto');
+      screen.getByRole('textbox', { name: 'Contenido' }),
+    ).toBeInTheDocument();
 
     const content = screen.getByRole('textbox', { name: 'Contenido' });
     fireEvent.change(content, { target: { value: 'Hola' } });
@@ -422,6 +486,7 @@ describe('application interface', () => {
       expect(painted).toHaveLength(10);
     });
 
+    await openProp('Color');
     fireEvent.change(screen.getByRole('textbox', { name: /Color hexadecimal/i }), {
       target: { value: '#00ff00' },
     });
@@ -444,13 +509,15 @@ describe('application interface', () => {
 
   it('moves the selected text layer with the arrow keys', async () => {
     const { container } = await renderApp();
-    await openStep('Textos');
+    await openStep('Elementos');
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: /Añadir texto/i }));
 
-    const details = screen.getByText('Posición y rotación').closest('details');
-    if (!details) throw new Error('No se encontró el desplegable de posición.');
-    details.open = true;
+    const details = screen.getByRole('toolbar', {
+      name: 'Propiedades del elemento',
+    });
+    expect(details).toBeInTheDocument();
+    await openPositionFields();
     expect(screen.getByRole('spinbutton', { name: /Posición X/i })).toHaveValue(25);
 
     const editor = container.querySelector('.card-editor-svg') as SVGSVGElement;
@@ -465,10 +532,10 @@ describe('application interface', () => {
 
   it('resizes the selected text layer with a corner handle', async () => {
     const { container } = await renderApp();
-    await openStep('Textos');
+    await openStep('Elementos');
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: /Añadir texto/i }));
-    openPositionFields();
+    await openPositionFields();
 
     const editor = container.querySelector('.card-editor-svg') as SVGSVGElement;
     mockEditorRect(editor);
@@ -490,6 +557,7 @@ describe('application interface', () => {
     });
     fireEvent.pointerUp(editor, { pointerId: 11 });
 
+    await openProp('Tamaño');
     await waitFor(() => {
       const size = Number(
         (screen.getByRole('spinbutton', { name: /Tamaño/i }) as HTMLInputElement)
@@ -501,10 +569,10 @@ describe('application interface', () => {
 
   it('rotates the selected text layer with the rotation handle', async () => {
     const { container } = await renderApp();
-    await openStep('Textos');
+    await openStep('Elementos');
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: /Añadir texto/i }));
-    openPositionFields();
+    await openPositionFields();
 
     const editor = container.querySelector('.card-editor-svg') as SVGSVGElement;
     mockEditorRect(editor);
@@ -546,7 +614,7 @@ describe('application interface', () => {
       sizeBytes: 10,
     });
     const { container } = await renderApp();
-    await openStep('Textos');
+    await openStep('Elementos');
     const inputs = container.querySelectorAll('input[type="file"]');
     fireEvent.change(inputs[0], {
       target: { files: [new File(['x'], 'figura.png', { type: 'image/png' })] },
@@ -555,7 +623,9 @@ describe('application interface', () => {
       expect(readImageFile).toHaveBeenCalled();
     });
     await waitFor(() => {
-      expect(screen.getByText('Imagen 1')).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: /Quitar esta imagen/i }),
+      ).toBeInTheDocument();
     });
     expect(screen.queryByText(/archivo inválido/i)).not.toBeInTheDocument();
 
@@ -576,6 +646,7 @@ describe('application interface', () => {
     });
     fireEvent.pointerUp(editor, { pointerId: 13 });
 
+    await openProp('Tamaño');
     await waitFor(() => {
       const width = Number(
         (screen.getByRole('spinbutton', { name: /Ancho/i }) as HTMLInputElement)
@@ -584,9 +655,7 @@ describe('application interface', () => {
       expect(width).toBeCloseTo(40, 0);
     });
 
-    const details = screen.getByText('Posición y rotación').closest('details');
-    if (!details) throw new Error('No se encontró el desplegable de posición.');
-    details.open = true;
+    await openProp('Giro');
     const rotateHandle = container.querySelector(
       '[data-testid^="image-layer-"][data-testid$="-rotate"]',
     ) as SVGCircleElement;
@@ -624,22 +693,22 @@ describe('application interface', () => {
       sizeBytes: 10,
     });
     const { container } = await renderApp();
-    await openStep('Textos');
+    await openStep('Elementos');
     const inputs = container.querySelectorAll('input[type="file"]');
     fireEvent.change(inputs[0], {
       target: { files: [new File(['x'], 'figura.png', { type: 'image/png' })] },
     });
     await waitFor(() => {
-      expect(screen.getByText('Imagen 1')).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: /Quitar esta imagen/i }),
+      ).toBeInTheDocument();
     });
 
     const editor = container.querySelector('.card-editor-svg') as SVGSVGElement;
     mockEditorRect(editor);
     fireEvent.pointerDown(editor);
     await waitFor(() => {
-      expect(
-        screen.getByText(/Selecciona el nombre, un texto o una imagen/i),
-      ).toBeInTheDocument();
+      expect(screen.queryByLabelText(/Propiedades:/)).not.toBeInTheDocument();
     });
 
     await openStep('Fondo');
@@ -655,6 +724,7 @@ describe('application interface', () => {
     });
     fireEvent.pointerUp(editor, { pointerId: 21 });
 
+    await openProp('Tamaño');
     await waitFor(() => {
       expect(
         screen.getByRole('spinbutton', { name: /Ancho/i }),
@@ -672,15 +742,18 @@ describe('application interface', () => {
       sizeBytes: 10,
     });
     const { container } = await renderApp();
-    await openStep('Textos');
+    await openStep('Elementos');
     const inputs = container.querySelectorAll('input[type="file"]');
     fireEvent.change(inputs[0], {
       target: { files: [new File(['x'], 'figura.png', { type: 'image/png' })] },
     });
     await waitFor(() => {
-      expect(screen.getByText('Imagen 1')).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: /Quitar esta imagen/i }),
+      ).toBeInTheDocument();
     });
 
+    await openProp('Voltear');
     const horizontal = screen.getByRole('button', { name: /Voltear H/i });
     const vertical = screen.getByRole('button', { name: /Voltear V/i });
     expect(horizontal).toHaveAttribute('aria-pressed', 'false');
@@ -730,13 +803,15 @@ describe('application interface', () => {
       sizeBytes: 10,
     });
     const { container } = await renderApp();
-    await openStep('Textos');
+    await openStep('Elementos');
     const inputs = container.querySelectorAll('input[type="file"]');
     fireEvent.change(inputs[0], {
       target: { files: [new File(['x'], 'figura.png', { type: 'image/png' })] },
     });
     await waitFor(() => {
-      expect(screen.getByText('Imagen 1')).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: /Quitar esta imagen/i }),
+      ).toBeInTheDocument();
     });
 
     const editor = container.querySelector('.card-editor-svg') as SVGSVGElement;
@@ -755,6 +830,7 @@ describe('application interface', () => {
     });
     fireEvent.pointerUp(editor, { pointerId: 31 });
 
+    await openProp('Posición');
     await waitFor(() => {
       expect(
         screen.getByRole('spinbutton', { name: /Posición X/i }),
@@ -776,19 +852,21 @@ describe('application interface', () => {
       sizeBytes: 10,
     });
     const { container } = await renderApp();
-    await openStep('Textos');
+    await openStep('Elementos');
     const inputs = container.querySelectorAll('input[type="file"]');
     fireEvent.change(inputs[0], {
       target: { files: [new File(['x'], 'figura.png', { type: 'image/png' })] },
     });
     await waitFor(() => {
-      expect(screen.getByText('Imagen 1')).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: /Quitar esta imagen/i }),
+      ).toBeInTheDocument();
     });
 
-    const opacity = screen.getByRole('spinbutton', {
+    const opacity = screen.getByRole('slider', {
       name: /Transparencia/i,
     }) as HTMLInputElement;
-    expect(opacity).toHaveValue(100);
+    expect(opacity).toHaveValue('100');
     fireEvent.change(opacity, { target: { value: '40' } });
 
     await waitFor(() => {
@@ -811,13 +889,15 @@ describe('application interface', () => {
       sizeBytes: 10,
     });
     const { container } = await renderApp();
-    await openStep('Textos');
+    await openStep('Elementos');
     const inputs = container.querySelectorAll('input[type="file"]');
     fireEvent.change(inputs[0], {
       target: { files: [new File(['x'], 'figura.png', { type: 'image/png' })] },
     });
     await waitFor(() => {
-      expect(screen.getByText('Imagen 1')).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: /Quitar esta imagen/i }),
+      ).toBeInTheDocument();
     });
 
     const editor = container.querySelector('.card-editor-svg') as SVGSVGElement;
@@ -837,6 +917,7 @@ describe('application interface', () => {
     });
     fireEvent.pointerUp(editor, { pointerId: 41 });
 
+    await openProp('Tamaño');
     await waitFor(() => {
       const width = Number(
         (screen.getByRole('spinbutton', { name: /Ancho/i }) as HTMLInputElement)
@@ -848,14 +929,12 @@ describe('application interface', () => {
 
   it('deselects the element when clicking outside it', async () => {
     const { container } = await renderApp();
-    await openStep('Textos');
+    await openStep('Elementos');
     const editor = container.querySelector('.card-editor-svg') as SVGSVGElement;
     fireEvent.pointerDown(editor);
 
     await waitFor(() => {
-      expect(
-        screen.getByText(/Selecciona el nombre, un texto o una imagen/i),
-      ).toBeInTheDocument();
+      expect(screen.queryByLabelText(/Propiedades:/)).not.toBeInTheDocument();
     });
   });
 
@@ -886,9 +965,10 @@ describe('application interface', () => {
 
   it('persists added layers after a reload', async () => {
     const first = await renderApp();
-    await openStep('Textos');
+    await openStep('Elementos');
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: /Añadir texto/i }));
+    await openProp('Contenido');
     fireEvent.change(screen.getByRole('textbox', { name: 'Contenido' }), {
       target: { value: 'Hola' },
     });
@@ -905,11 +985,13 @@ describe('application interface', () => {
     );
 
     first.unmount();
-    await renderApp();
-    await openStep('Textos');
+    const second = await renderApp();
+    await openStep('Elementos');
     expect(
-      screen.getByRole('list', { name: 'Elementos de la tarjeta' }),
-    ).toHaveTextContent('Hola');
+      Array.from(
+        second.container.querySelectorAll('.page-sheet .page-svg text'),
+      ).some((node) => node.textContent === 'Hola'),
+    ).toBe(true);
   });
 
   it('warns that the image is missing and blocks export', async () => {

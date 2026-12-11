@@ -17,7 +17,7 @@ Incluido:
 - configuración de impresión A4;
 - editor visual y numérico del texto;
 - capas heredadas de texto e imagen y fondo de tarjeta por imagen o color sólido;
-- flujo guiado por pasos en el panel lateral;
+- barra superior de iconos y panel de propiedades contextual;
 - vista previa multipágina con zoom y miniaturas;
 - exportación PDF vectorial con imagen y fuentes incrustadas;
 - pruebas automatizadas y documentación.
@@ -33,9 +33,10 @@ Excluido:
 ## 3. Flujo principal
 
 1. La aplicación arranca con `sample-background.png` y 10 nombres de ejemplo.
-2. El usuario recorre los pasos **Fondo → Tamaño y hoja → Textos → Exportar**.
-3. En **Textos** selecciona el nombre o añade capas de texto e imagen; el inspector
-   muestra solo las opciones del elemento seleccionado.
+2. La tarjeta modelo aparece primero; la barra superior de iconos abre **Fondo**,
+   **Tamaño y hoja**, **Textos** o **Revisar**.
+3. El panel de propiedades solo se muestra al abrir una sección o seleccionar un
+   elemento, y muestra únicamente las opciones de ese elemento.
 4. Cada cambio recalcula el documento de forma síncrona y actualiza la vista previa.
 5. Al pulsar **Exportar PDF**, si no hay errores, se genera y descarga el PDF.
 
@@ -182,8 +183,13 @@ Excluido:
   hexadecimal; en modo color no se exige imagen para exportar.
 - **RF-CAP-6**: las capas y el fondo se validan y se sanean al restaurar la
   configuración guardada; las capas corruptas se descartan campo a campo.
-- **RF-CAP-7**: el panel lateral se organiza en los pasos Fondo, Tamaño y hoja,
-  Textos y Exportar, con navegación y estado visual del paso actual.
+- **RF-CAP-7**: la navegación es una barra superior de iconos (Fondo, Tamaño y
+  hoja, Elementos, Nombres, Revisar); la tarjeta modelo tiene su propia barra con
+  dos iconos para añadir texto o imagen; al seleccionar un elemento aparece a la
+  izquierda de la tarjeta una barra vertical de iconos con sus propiedades y cada
+  icono abre un popup flotante con ese único control. La lista de elementos solo
+  se abre desde su icono del header y se cierra al elegir uno. La lista de nombres
+  es global y se abre desde su propio icono.
 - **RF-CAP-8**: una capa de imagen puede sobresalir de la tarjeta para mostrar solo
   la zona deseada y puede ampliarse por encima del tamaño de la tarjeta (hasta
   1000 mm); se exige un mínimo de 3 mm visibles y el desbordamiento se recorta al

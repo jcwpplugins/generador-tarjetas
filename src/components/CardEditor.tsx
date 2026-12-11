@@ -1,5 +1,8 @@
 import { useId, useRef, useState } from 'react';
-import { Move } from 'lucide-react';
+import { Image as ImageIcon, Move, Type } from 'lucide-react';
+import { ElementProperties, NAME_ELEMENT_ID } from './ElementProperties';
+
+export { NAME_ELEMENT_ID };
 import type {
   AppConfig,
   FontMetrics,
@@ -16,8 +19,6 @@ import {
   textLayerApproxHeightMm,
   textLayerApproxWidthMm,
 } from '../domain/layers';
-
-export const NAME_ELEMENT_ID = 'name';
 
 /** Upper bound for an image layer, matching the persistence sanitiser. */
 const MAX_IMAGE_MM = 1000;
@@ -142,6 +143,10 @@ export function CardEditor({
   onTemplateChange,
   onTextLayerChange,
   onImageLayerChange,
+  onAddText,
+  onAddImage,
+  onRemoveLayer,
+  onResetTemplate,
 }: {
   config: AppConfig;
   sampleText: string;
@@ -152,11 +157,16 @@ export function CardEditor({
   onTemplateChange: (patch: Partial<TextTemplate>) => void;
   onTextLayerChange: (id: string, patch: Partial<TextLayer>) => void;
   onImageLayerChange: (id: string, patch: Partial<ImageLayer>) => void;
+  onAddText: () => void;
+  onAddImage: (file: File) => void;
+  onRemoveLayer: (id: string) => void;
+  onResetTemplate: () => void;
 }) {
   const rawId = useId();
   const scope = rawId.replace(/[^a-zA-Z0-9_-]/g, '');
   const clipId = `${scope}-editor-clip`;
   const svgRef = useRef<SVGSVGElement>(null);
+  const addImageRef = useRef<HTMLInputElement>(null);
   const dragRef = useRef<DragState | null>(null);
   const [dragging, setDragging] = useState(false);
   const { card, template, image, fitMode } = config;
@@ -445,7 +455,50 @@ export function CardEditor({
 
   return (
     <div className="card-editor">
-      <div className="card-editor-frame">
+      <div className="card-editor-bar">
+        <button
+          type="button"
+          className="card-editor-add"
+          onClick={onAddText}
+          aria-label="Añadir texto"
+          title="Añadir texto"
+        >
+          <Type size={17} />
+        </button>
+        <button
+          type="button"
+          className="card-editor-add"
+          onClick={() => addImageRef.current?.click()}
+          aria-label="Añadir imagen"
+          title="Añadir imagen"
+        >
+          <ImageIcon size={17} />
+        </button>
+        <input
+          ref={addImageRef}
+          type="file"
+          accept="image/png,image/jpeg,.png,.jpg,.jpeg"
+          className="visually-hidden"
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            if (file) onAddImage(file);
+            event.target.value = '';
+          }}
+        />
+      </div>
+      <div className="card-editor-stage">
+        <div className="card-props-slot">
+          <ElementProperties
+            config={config}
+            selectedId={selectedId}
+            onPatchTemplate={onTemplateChange}
+            onPatchTextLayer={onTextLayerChange}
+            onPatchImageLayer={onImageLayerChange}
+            onRemoveLayer={onRemoveLayer}
+            onResetTemplate={onResetTemplate}
+          />
+        </div>
+        <div className="card-editor-frame">
         <svg
           ref={svgRef}
           className={`card-editor-svg${dragging ? ' is-dragging' : ''}`}
@@ -761,6 +814,7 @@ export function CardEditor({
             <span>Carga una imagen para ver el diseño real</span>
           </div>
         ) : null}
+      </div>
       </div>
       <div className="editor-status">
         <Move size={14} />

@@ -109,11 +109,12 @@
 - [x] Regenerar el PDF de ejemplo y verificar la incrustación de las 16 familias.
 - [x] Documentar licencias, limitaciones y script de descarga.
 
-## Fase 9 · Rediseño: capas de texto/imagen y flujo guiado (completada; pendiente revisión manual)
+## Fase 9 · Rediseño: capas de texto/imagen y navegación por iconos (completada; pendiente revisión manual)
 
-Objetivo: que un usuario nuevo entienda la app en segundos (flujo guiado por pasos)
-y poder añadir varios textos estáticos e imágenes decorativas que se heredan en
-todas las tarjetas. El nombre por tarjeta sigue siendo el único texto variable.
+Objetivo: que un usuario nuevo entienda la app en segundos (barra de iconos y panel
+contextual) y poder añadir varios textos estáticos e imágenes decorativas que se
+heredan en todas las tarjetas. El nombre por tarjeta sigue siendo el único texto
+variable.
 
 Reglas de coordinación: cada tarea declara sus archivos propietarios; nunca dos
 tareas tocan el mismo archivo a la vez; tras cada tarea se ejecuta `npm test` y
@@ -150,18 +151,28 @@ hasta que el usuario revise.
 - [x] Pruebas UI: selección, alta/baja, estilos, arrastre, persistencia.
 - [x] `npm test` verde.
 
-### T9.4 · Flujo guiado por pasos — HECHA
+### T9.4 · Navegación por iconos y propiedades del elemento — HECHA
 
-- [x] Panel lateral en pasos Fondo → Tamaño y hoja → Textos → Exportar, con
-      navegación Anterior/Siguiente y estado visual del paso actual.
+- [x] Barra superior de iconos: Fondo, Tamaño y hoja, Elementos, Nombres y
+      Revisar, sin textos visibles y con tooltip/aria-label.
+- [x] La tarjeta modelo es lo primero y tiene su propia barra con dos iconos para
+      añadir texto o imagen.
+- [x] Al seleccionar un elemento aparece a su izquierda una barra vertical de
+      iconos con las propiedades de ese elemento; cada icono abre un popup
+      flotante con ese único control, que se puede cerrar.
+- [x] Hueco fijo reservado para la barra: la tarjeta no cambia de tamaño ni se
+      desplaza al seleccionar.
+- [x] La lista de elementos solo se abre desde su icono del header y se cierra al
+      elegir uno, manteniendo la selección; seleccionar en la tarjeta no la abre.
+- [x] La lista de nombres es global y vive en su propio icono del header.
+- [x] La transparencia se ajusta con una barra deslizante, no con un campo.
 - [x] Lo avanzado (márgenes, huecos, cortes) en el desplegable "Avanzado".
-- [x] Lenguaje claro y pistas de ayuda para usuario nuevo.
 - [x] Pruebas UI actualizadas a la nueva estructura.
-- [x] `npm test` verde.
+- [x] `npm test` verde (131 pruebas).
 
 ### T9.5 · Integración, documentación y revisión — HECHA (revisión manual pendiente)
 
-- [x] Suite completa verde (129 pruebas) y `npm run build` limpio.
+- [x] Suite completa verde (131 pruebas) y `npm run build` limpio.
 - [x] `README.md`, `SPEC.md`, `DECISIONS.md` y `TASKS.md` actualizados.
 - [ ] Revisión manual con el usuario (sin desplegar hasta su aprobación).
 

@@ -39,9 +39,17 @@ misma geometría física en milímetros.
   ese corte real, de modo que la vista previa y el PDF nunca difieren.
 - **Herencia total**: todas las tarjetas comparten un único `TextTemplate`, las
   mismas capas y el mismo fondo; solo cambia el texto del nombre.
-- **Flujo guiado por pasos**: Fondo → Tamaño y hoja → Textos → Exportar, con
-  navegación Anterior/Siguiente y estado visual del paso actual. Lo avanzado
-  (márgenes, separación, cortes) vive en un desplegable **Avanzado**.
+- **Interfaz mobile-first**: barra superior de iconos (Fondo, Tamaño y hoja,
+  Elementos, Nombres, Revisar) y la tarjeta modelo siempre primero, con su propia
+  barra de dos iconos para añadir texto o imagen. Al seleccionar un elemento
+  aparece a la izquierda de la tarjeta una barra vertical de iconos con sus
+  propiedades (transparencia, giro, tamaño, posición, voltear en imagen;
+  contenido, fuente, color, tamaño, posición y transparencia en texto); cada
+  icono abre un popup flotante con ese único control, que se puede cerrar. La
+  lista de elementos solo se abre desde su icono del header y se cierra al elegir
+  uno, manteniendo la selección. La lista de nombres es global y vive en su propio
+  icono. Lo avanzado (márgenes, separación, cortes) vive en un desplegable
+  **Avanzado**.
 - **Vista previa A4 real** en SVG con navegación de páginas, miniaturas, zoom,
   guías de margen/cartulina y proporciones físicas.
 - **PDF vectorial** con páginas A4 exactas, el nombre dibujado como contornos del
@@ -197,7 +205,7 @@ visualmente el resultado con `@napi-rs/canvas` y `pdfjs-dist`.
 src/
   domain/       # nombres, geometría, layout, tipografía, capas, validación y tipos
   fonts/        # carga/caché de fuentes y métricas reales con fontkit
-  components/   # Sidebar, editor de tarjeta, vista previa SVG y UI reutilizable
+  components/   # panel de propiedades, editor de tarjeta, vista previa SVG y UI
   hooks/        # métricas de la fuente activa
   lib/          # lectura/validación de imágenes y utilidades binarias
   pdf/          # creación del PDF con pdf-lib y descarga
