@@ -1,0 +1,49 @@
+# Bundled fonts
+
+The app self-hosts the 16 Google Fonts families requested in
+`index.html` (Inter, Montserrat, Fredoka, Anton SC, Bowlby One, Bowlby One SC,
+Cherry Bomb One, Chicle, Fruktur, Kavoon, Knewave, Londrina Solid, Luckiest Guy,
+Rubik Spray Paint, Staatliches and Pacifico) as TTF files in `google/`.
+
+Self-hosting is intentional:
+
+- the browser preview uses the same glyphs and metrics that `pdf-lib` embeds in
+  the PDF;
+- export works offline, without a runtime request to `fonts.googleapis.com`;
+- the `@font-face` rules in `src/styles.css` can map each family and weight
+  exactly, including the real bold cuts.
+
+The app also keeps the Google Fonts `<link>` from the design brief in
+`index.html`; the local files are the source of truth for preview and PDF.
+
+## Variants
+
+Most display families only publish a regular weight. For those, the bold and
+italic buttons are disabled in the UI and the PDF embeds the regular cut, so the
+preview and the export never disagree. Real bold cuts are available for Inter,
+Montserrat, Fredoka and Londrina Solid; Fruktur includes a real italic.
+
+## Generated PDFs
+
+The name is drawn as vector outlines taken from the same TTF the preview uses, so
+no font program is embedded. pdf-lib corrupts the PDF for several families (Anton
+SC, Pacifico, Inter) both when embedding the whole font and when subsetting it.
+Outlines keep the export identical to the preview for all 16 families, at the cost
+of non-selectable text.
+
+## Regenerating
+
+```bash
+node scripts/download-google-fonts.mjs
+```
+
+The script downloads the TTF cuts from the Google Fonts CSS API. `Kavoon` is the
+one exception: the CSS API file produced invalid glyph metrics in `pdf-lib`, so
+`kavoon-400-normal.ttf` is taken from the `google/fonts` repository instead.
+
+## Licences
+
+`OFL.txt` contains the licence text and copyright notice for every family. The
+majority are licensed under the SIL Open Font License 1.1; Luckiest Guy is
+licensed under the Apache License 2.0. Both allow embedding and redistribution in
+this application.

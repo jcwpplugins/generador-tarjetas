@@ -1,0 +1,366 @@
+import { computeLayout } from './layout';
+import { parseNames } from './names';
+import type {
+  AppConfig,
+  DocumentSummary,
+  FontMetrics,
+  PreparedDocument,
+  ResolvedCard,
+  ValidationIssue,
+} from './types';
+import { FONT_FAMILIES, pageInfo } from './types';
+import { resolveText, isHexColor } from './typography';
+
+export interface PrepareOptions {
+  metrics?: FontMetrics | null;
+}
+
+const VALID_FAMILIES = new Set<string>(FONT_FAMILIES);
+const VALID_H = new Set(['left', 'center', 'right']);
+const VALID_V = new Set(['top', 'middle', 'bottom']);
+
+function issue(
+  issues: ValidationIssue[],
+  severity: ValidationIssue['severity'],
+  code: string,
+  field: string,
+  message: string,
+): void {
+  issues.push({ severity, code, field, message });
+}
+
+export function prepareDocument(
+  config: AppConfig,
+  options: PrepareOptions = {},
+): PreparedDocument {
+  const metrics = options.metrics ?? null;
+  const parsed = parseNames(config.namesText);
+  const names = parsed.names;
+  const layout = computeLayout({
+    card: config.card,
+    print: config.print,
+    nameCount: names.length,
+  });
+  const issues: ValidationIssue[] = [];
+
+  // Image ---------------------------------------------------------------
+  if (!config.image) {
+    issue(
+      issues,
+      'error',
+      'image-missing',
+      'image',
+      'Selecciona una imagen de fondo PNG o JPG antes de exportar el PDF.',
+    );
+  } else if (
+    !config.image.dataUrl.startsWith('data:image/') ||
+    config.image.widthPx <= 0 ||
+    config.image.heightPx <= 0
+  ) {
+    issue(
+      issues,
+      'error',
+      'image-invalid',
+      'image',
+      'La imagen seleccionada no es válida. Vuelve a cargar un archivo PNG o JPG.',
+    );
+  }
+
+  // Names ---------------------------------------------------------------
+  if (names.length === 0) {
+    issue(
+      issues,
+      'error',
+      'names-empty',
+      'namesText',
+      'Añade al menos un nombre, uno por línea, para generar las tarjetas.',
+    );
+  }
+
+  const duplicates = new Set<string>();
+  const seen = new Set<string>();
+  for (const name of names) {
+    if (seen.has(name)) duplicates.add(name);
+    seen.add(name);
+  }
+  if (duplicates.size > 0) {
+    issue(
+      issues,
+      'info',
+      'names-duplicates',
+      'namesText',
+      `La lista contiene ${duplicates.size} nombre(s) repetido(s); se generará una tarjeta por cada aparición.`,
+    );
+  }
+
+  // Card and print ------------------------------------------------------
+  if (
+    !Number.isFinite(config.card.widthMm) ||
+    !Number.isFinite(config.card.heightMm) ||
+    config.card.widthMm <= 0 ||
+    config.card.heightMm <= 0
+  ) {
+    issue(
+      issues,
+      'error',
+      'card-size-invalid',
+      'card',
+      'El ancho y el alto de la tarjeta deben ser números positivos.',
+    );
+  }
+  if (!Number.isFinite(config.print.marginMm) || config.print.marginMm < 0) {
+    issue(
+      issues,
+      'error',
+      'margin-invalid',
+      'print.marginMm',
+      'El margen debe ser un número mayor o igual que cero.',
+    );
+  }
+  if (!Number.isFinite(config.print.gapXMm) || config.print.gapXMm < 0) {
+    issue(
+      issues,
+      'error',
+      'gapx-invalid',
+      'print.gapXMm',
+      'La separación horizontal debe ser un número mayor o igual que cero.',
+    );
+  }
+  if (!Number.isFinite(config.print.gapYMm) || config.print.gapYMm < 0) {
+    issue(
+      issues,
+      'error',
+      'gapy-invalid',
+      'print.gapYMm',
+      'La separación vertical debe ser un número mayor o igual que cero.',
+    );
+  }
+  if (config.print.paper !== 'A4' || !pageInfo(config.print.orientation)) {
+    issue(
+      issues,
+      'error',
+      'paper-invalid',
+      'print.paper',
+      'El formato de papel o la orientación no son válidos.',
+    );
+  }
+
+  // Template ------------------------------------------------------------
+  const template = config.template;
+  if (!VALID_FAMILIES.has(template.family)) {
+    issue(
+      issues,
+      'error',
+      'font-invalid',
+      'template.family',
+      'La familia tipográfica seleccionada no es válida.',
+    );
+  }
+  if (!isHexColor(template.color)) {
+    issue(
+      issues,
+      'error',
+      'color-invalid',
+      'template.color',
+      'El color del texto no es un valor hexadecimal válido.',
+    );
+  }
+  if (
+    !Number.isFinite(template.fontSizePt) ||
+    template.fontSizePt <= 0 ||
+    template.fontSizePt > 500
+  ) {
+    issue(
+      issues,
+      'error',
+      'fontsize-invalid',
+      'template.fontSizePt',
+      'El tamaño de fuente debe estar entre 1 y 500 puntos.',
+    );
+  }
+  if (
+    !Number.isFinite(template.minFontSizePt) ||
+    template.minFontSizePt <= 0
+  ) {
+    issue(
+      issues,
+      'error',
+      'minsize-invalid',
+      'template.minFontSizePt',
+      'El tamaño mínimo de fuente debe ser mayor que cero.',
+    );
+  } else if (template.minFontSizePt > template.fontSizePt) {
+    issue(
+      issues,
+      'warning',
+      'minsize-greater',
+      'template.minFontSizePt',
+      'El tamaño mínimo es mayor que el tamaño base; se usará el tamaño base como mínimo.',
+    );
+  }
+  if (!VALID_H.has(template.hAlign) || !VALID_V.has(template.vAlign)) {
+    issue(
+      issues,
+      'error',
+      'align-invalid',
+      'template.align',
+      'La alineación del texto no es válida.',
+    );
+  }
+  if (!Number.isFinite(template.rotationDeg)) {
+    issue(
+      issues,
+      'error',
+      'rotation-invalid',
+      'template.rotationDeg',
+      'La rotación debe ser un número.',
+    );
+  } else if (Math.abs(template.rotationDeg) > 360) {
+    issue(
+      issues,
+      'warning',
+      'rotation-range',
+      'template.rotationDeg',
+      'La rotación se normalizará al rango de 0 a 360 grados.',
+    );
+  }
+  if (!Number.isFinite(template.xMm) || !Number.isFinite(template.yMm)) {
+    issue(
+      issues,
+      'error',
+      'position-invalid',
+      'template.position',
+      'Las coordenadas X e Y deben ser números.',
+    );
+  }
+  if (
+    template.maxWidthMm !== null &&
+    (!Number.isFinite(template.maxWidthMm) || template.maxWidthMm <= 0)
+  ) {
+    issue(
+      issues,
+      'error',
+      'maxwidth-invalid',
+      'template.maxWidthMm',
+      'El ancho máximo de texto debe ser mayor que cero o quedar vacío.',
+    );
+  }
+  if (
+    template.maxWidthMm !== null &&
+    Number.isFinite(template.maxWidthMm) &&
+    template.maxWidthMm > config.card.widthMm + 1e-6
+  ) {
+    issue(
+      issues,
+      'warning',
+      'maxwidth-too-large',
+      'template.maxWidthMm',
+      'El ancho máximo supera el ancho de la tarjeta; se usará el ancho de la tarjeta.',
+    );
+  }
+
+  if (layout.error) {
+    issue(issues, 'error', 'layout-error', 'layout', layout.error);
+  }
+  issues.push(...layout.issues);
+
+  // Per-name text checks ------------------------------------------------
+  const maxWidthMm =
+    template.maxWidthMm !== null && template.maxWidthMm > 0
+      ? Math.min(template.maxWidthMm, config.card.widthMm)
+      : config.card.widthMm;
+  let tooWideNames = 0;
+  let firstWideName = '';
+  for (const name of names) {
+    const resolved = resolveText(name, template, config.card, { metrics });
+    if (resolved.widthMm > maxWidthMm + 0.01) {
+      tooWideNames += 1;
+      if (!firstWideName) firstWideName = name;
+    }
+  }
+  if (tooWideNames > 0) {
+    if (template.autoFit) {
+      issue(
+        issues,
+        'warning',
+        'names-overflow-minsize',
+        'template.autoFit',
+        `${tooWideNames} nombre(s), por ejemplo «${firstWideName}», siguen superando el ancho máximo incluso con el tamaño mínimo (${template.minFontSizePt} pt). Reduce el tamaño mínimo o amplía el ancho máximo.`,
+      );
+    } else {
+      issue(
+        issues,
+        'warning',
+        'names-overflow',
+        'template.autoFit',
+        `${tooWideNames} nombre(s), por ejemplo «${firstWideName}», superan el ancho disponible. Activa el ajuste automático o reduce el tamaño de fuente.`,
+      );
+    }
+  }
+  // Safety net: verify every card is inside its sheet.
+  for (const page of layout.pages) {
+    for (const card of page.cards) {
+      if (
+        card.rect.x < -1e-6 ||
+        card.rect.y < -1e-6 ||
+        card.rect.x + card.rect.width > page.widthMm + 1e-6 ||
+        card.rect.y + card.rect.height > page.heightMm + 1e-6
+      ) {
+        issue(
+          issues,
+          'error',
+          'card-out-of-page',
+          'layout',
+          'La distribución ha producido una tarjeta fuera de la hoja. Revisa los márgenes y las dimensiones.',
+        );
+        break;
+      }
+    }
+  }
+
+  const pages: ResolvedCard[][] = [];
+  if (!layout.error) {
+    for (const page of layout.pages) {
+      const resolvedPage = page.cards.map<ResolvedCard>((card) => {
+        const name = names[card.index] ?? '';
+        return {
+          ...card,
+          name,
+          text: resolveText(name, template, config.card, { metrics }),
+        };
+      });
+      pages.push(resolvedPage);
+    }
+  }
+
+  const summary: DocumentSummary = {
+    nameCount: names.length,
+    capacity: layout.error ? 0 : layout.capacity,
+    pageCount: pages.length,
+    columns: layout.error ? 0 : layout.columns.count,
+    rows: layout.error ? 0 : layout.rows.count,
+  };
+
+  const hasErrors = issues.some((entry) => entry.severity === 'error');
+  const canExport = !hasErrors && !layout.error && config.image !== null && names.length > 0;
+
+  return {
+    config,
+    names,
+    layout,
+    pages,
+    issues,
+    summary,
+    canExport,
+  };
+}
+
+export function sampleName(names: string[]): string {
+  return names[0] ?? 'María';
+}
+
+export function issueMessages(document: PreparedDocument): string[] {
+  return document.issues
+    .filter((entry) => entry.severity === 'error')
+    .map((entry) => entry.message);
+}

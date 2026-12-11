@@ -1,0 +1,751 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  Eye,
+  EyeOff,
+  Files,
+  Info,
+  LayoutGrid,
+  Loader2,
+  Maximize,
+  Minus,
+  Plus,
+  Sparkles,
+  Users,
+  Wand2,
+  X,
+  XCircle,
+} from 'lucide-react';
+import { Sidebar } from './components/Sidebar';
+import { CardEditor } from './components/CardEditor';
+import { PagePreview, PageThumbnails } from './components/PagePreview';
+import { StatusPill } from './components/ui';
+import { createDefaultConfig } from './domain/defaults';
+import { prepareDocument } from './domain/document';
+import { parseNames } from './domain/names';
+import {
+  clearPersistedConfig,
+  loadPersistedConfig,
+  savePersistedConfig,
+} from './domain/persistence';
+import {
+  clearStoredImage,
+  isImageStoreAvailable,
+  loadStoredImage,
+  saveStoredImage,
+} from './domain/imageStore';
+import type { BackgroundImage } from './domain/types';
+import { fitZoomPct, previewPageWidthPx } from './domain/preview';
+import type { AppConfig, CardSize, PrintSettings, TextTemplate } from './domain/types';
+import { createDefaultTemplate, resolveText } from './domain/typography';
+import { sampleName } from './domain/document';
+import { useFontMetrics } from './hooks/useFontMetrics';
+import { loadSampleBackground, readImageFile } from './lib/image';
+import { loadFontMetrics } from './fonts/metrics';
+import { buildPdf, downloadBytes, imageFileNameForPdf } from './pdf/exportPdf';
+
+interface ToastState {
+  tone: 'success' | 'error' | 'info';
+  message: string;
+}
+
+function round(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+export default function App() {
+  const [initial] = useState(() => loadPersistedConfig());
+  const [config, setConfig] = useState<AppConfig>(initial.config);
+  const [imageLoading, setImageLoading] = useState(false);
+  const [imageError, setImageError] = useState<string | null>(null);
+  const [sampleLoading, setSampleLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
+  const [pageIndex, setPageIndex] = useState(0);
+  const [zoom, setZoom] = useState(100);
+  const [showGuides, setShowGuides] = useState(true);
+  const [showThumbs, setShowThumbs] = useState(true);
+  const [toast, setToast] = useState<ToastState | null>(null);
+  const [imageStoreAvailable] = useState(() => isImageStoreAvailable());
+  // Nothing is saved until the stored image has been read back; otherwise the
+  // initial (image-less) state would overwrite it.
+  const [hydrated, setHydrated] = useState(
+    () => !(initial.externalImage && imageStoreAvailable),
+  );
+  const userTouchedImage = useRef(false);
+  const persistFailureNotified = useRef(false);
+  const lastStoredImage = useRef<BackgroundImage | null | undefined>(undefined);
+  const previewRef = useRef<HTMLDivElement>(null);
+  const previewScrollRef = useRef<HTMLDivElement>(null);
+
+  const fontState = useFontMetrics(
+    config.template.family,
+    config.template.bold,
+    config.template.italic,
+  );
+  const metrics = fontState.metrics;
+
+  const prepared = useMemo(
+    () => prepareDocument(config, { metrics }),
+    [config, metrics],
+  );
+
+  const sample = sampleName(prepared.names);
+  const sampleResolved = resolveText(sample, config.template, config.card, { metrics });
+  const page = prepared.layout.pages[pageIndex];
+  const errors = prepared.issues.filter((entry) => entry.severity === 'error');
+  const warnings = prepared.issues.filter((entry) => entry.severity === 'warning');
+  const ready = prepared.canExport;
+
+  useEffect(() => {
+    // A restored configuration is authoritative: if the user removed the
+    // background, reloading must not bring the demo image back.
+    let active = true;
+    if (initial.restored) {
+      if (!(initial.externalImage && imageStoreAvailable)) {
+        setSampleLoading(false);
+        return;
+      }
+      loadStoredImage()
+        .then((image) => {
+          lastStoredImage.current = image;
+          if (!active || userTouchedImage.current) return;
+          setConfig((current) => ({ ...current, image }));
+        })
+        .catch(() => {
+          if (!active) return;
+          setToast({
+            tone: 'error',
+            message:
+              'No se pudo recuperar la imagen guardada. Vuelve a cargarla.',
+          });
+        })
+        .finally(() => {
+          if (!active) return;
+          setHydrated(true);
+          setSampleLoading(false);
+        });
+      return () => {
+        active = false;
+      };
+    }
+    loadSampleBackground()
+      .then((image) => {
+        if (!active || userTouchedImage.current) return;
+        setConfig((current) =>
+          current.image ? current : { ...current, image },
+        );
+      })
+      .catch(() => {
+        // The app remains fully usable without the demo asset.
+      })
+      .finally(() => {
+        if (active) setSampleLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    setPageIndex((current) =>
+      Math.min(current, Math.max(0, prepared.pages.length - 1)),
+    );
+  }, [prepared.pages.length]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timeout = window.setTimeout(() => setToast(null), 6500);
+    return () => window.clearTimeout(timeout);
+  }, [toast]);
+
+  // Persist every configuration change (debounced) so a reload restores it.
+  // The image goes to IndexedDB (no 5 MB limit); the rest to localStorage.
+  useEffect(() => {
+    if (!hydrated) return;
+    const notifyFailure = () => {
+      if (persistFailureNotified.current) return;
+      persistFailureNotified.current = true;
+      setToast({
+        tone: 'error',
+        message:
+          'No se pudo guardar la configuración en este navegador. Los cambios siguen activos, pero se perderán al recargar.',
+      });
+    };
+    const timeout = window.setTimeout(() => {
+      if (!imageStoreAvailable) {
+        const result = savePersistedConfig(config);
+        if (!result.ok || result.imageOmitted) notifyFailure();
+        return;
+      }
+      const result = savePersistedConfig(config, undefined, { externalImage: true });
+      if (!result.ok) notifyFailure();
+      const image = config.image;
+      if (image === lastStoredImage.current) return;
+      saveStoredImage(image)
+        .then(() => {
+          lastStoredImage.current = image;
+        })
+        .catch(() => {
+          // Last resort: try to keep it inline in localStorage.
+          const fallback = savePersistedConfig(config);
+          if (!fallback.ok || fallback.imageOmitted) notifyFailure();
+        });
+    }, 400);
+    return () => window.clearTimeout(timeout);
+  }, [config, hydrated, imageStoreAvailable]);
+
+  useEffect(() => {
+    if (!initial.corrupted) return;
+    setToast({
+      tone: 'info',
+      message:
+        'La configuración guardada no se pudo leer. Se cargaron los valores por defecto.',
+    });
+  }, [initial.corrupted]);
+
+  function patchConfig(patch: Partial<AppConfig>) {
+    setConfig((current) => ({ ...current, ...patch }));
+  }
+
+  function patchCard(patch: Partial<CardSize>) {
+    setConfig((current) => {
+      const nextCard = { ...current.card, ...patch };
+      if (
+        !Number.isFinite(nextCard.widthMm) ||
+        !Number.isFinite(nextCard.heightMm) ||
+        nextCard.widthMm <= 0 ||
+        nextCard.heightMm <= 0
+      ) {
+        return { ...current, card: nextCard };
+      }
+      const parsedNames = parseNames(current.namesText);
+      const name = sampleName(parsedNames.names);
+      const resolved = resolveText(name, current.template, nextCard, { metrics });
+      return {
+        ...current,
+        card: nextCard,
+        template: {
+          ...current.template,
+          xMm: round(resolved.anchorXmm),
+          yMm: round(resolved.anchorYmm),
+          maxWidthMm:
+            current.template.maxWidthMm === null
+              ? null
+              : current.template.maxWidthMm >= current.card.widthMm
+                ? // It was "full card width": keep following the card.
+                  nextCard.widthMm
+                : Math.min(current.template.maxWidthMm, nextCard.widthMm),
+        },
+      };
+    });
+  }
+
+  function patchPrint(patch: Partial<PrintSettings>) {
+    setConfig((current) => ({
+      ...current,
+      print: { ...current.print, ...patch },
+    }));
+  }
+
+  function patchTemplate(patch: Partial<TextTemplate>) {
+    setConfig((current) => {
+      const nextTemplate = { ...current.template, ...patch };
+      if (
+        (patch.xMm !== undefined || patch.yMm !== undefined) &&
+        Number.isFinite(nextTemplate.xMm) &&
+        Number.isFinite(nextTemplate.yMm) &&
+        !nextTemplate.allowOverflow
+      ) {
+        const parsedNames = parseNames(current.namesText);
+        const name = sampleName(parsedNames.names);
+        const resolved = resolveText(name, nextTemplate, current.card, { metrics });
+        if (patch.xMm !== undefined) nextTemplate.xMm = round(resolved.anchorXmm);
+        if (patch.yMm !== undefined) nextTemplate.yMm = round(resolved.anchorYmm);
+      }
+      if (
+        nextTemplate.maxWidthMm !== null &&
+        Number.isFinite(nextTemplate.maxWidthMm)
+      ) {
+        nextTemplate.maxWidthMm = Math.min(
+          Math.max(1, nextTemplate.maxWidthMm),
+          current.card.widthMm,
+        );
+      }
+      return { ...current, template: nextTemplate };
+    });
+  }
+
+  function resetTemplate() {
+    setConfig((current) => ({
+      ...current,
+      template: createDefaultTemplate(current.card),
+    }));
+  }
+
+  function handleResetConfig() {
+    clearPersistedConfig();
+    void clearStoredImage();
+    lastStoredImage.current = null;
+    persistFailureNotified.current = false;
+    userTouchedImage.current = false;
+    setConfig(createDefaultConfig());
+    setPageIndex(0);
+    setToast({
+      tone: 'info',
+      message: 'Configuración restablecida a los valores por defecto.',
+    });
+    setSampleLoading(true);
+    loadSampleBackground()
+      .then((image) => setConfig((current) => ({ ...current, image })))
+      .catch(() => {
+        // The app remains fully usable without the demo asset.
+      })
+      .finally(() => setSampleLoading(false));
+  }
+
+  async function handlePickFile(file: File) {
+    userTouchedImage.current = true;
+    setImageError(null);
+    setImageLoading(true);
+    try {
+      const image = await readImageFile(file);
+      setConfig((current) => ({ ...current, image }));
+    } catch (error) {
+      setImageError(
+        error instanceof Error
+          ? error.message
+          : 'No se pudo cargar la imagen seleccionada.',
+      );
+    } finally {
+      setImageLoading(false);
+    }
+  }
+
+  async function handleLoadSample() {
+    userTouchedImage.current = true;
+    setImageError(null);
+    setSampleLoading(true);
+    try {
+      const image = await loadSampleBackground();
+      setConfig((current) => ({ ...current, image }));
+    } catch (error) {
+      setImageError(
+        error instanceof Error
+          ? error.message
+          : 'No se pudo cargar el diseño de ejemplo.',
+      );
+    } finally {
+      setSampleLoading(false);
+    }
+  }
+
+  function handleRemoveImage() {
+    userTouchedImage.current = true;
+    setImageError(null);
+    setConfig((current) => ({ ...current, image: null }));
+  }
+
+  function handleGenerate() {
+    if (errors.length > 0) {
+      setToast({ tone: 'error', message: errors[0].message });
+      return;
+    }
+    if (prepared.pages.length === 0) {
+      setToast({
+        tone: 'error',
+        message: 'No hay tarjetas que mostrar. Revisa los nombres y la distribución.',
+      });
+      return;
+    }
+    setToast({
+      tone: 'success',
+      message: `Vista previa generada: ${prepared.summary.nameCount} nombres en ${prepared.summary.pageCount} página${prepared.summary.pageCount === 1 ? '' : 's'}.`,
+    });
+    if (window.innerWidth < 1200) {
+      previewRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }
+
+  async function handleExport() {
+    if (!prepared.canExport) {
+      setToast({
+        tone: 'error',
+        message: errors[0]?.message ?? 'Revisa la configuración antes de exportar.',
+      });
+      return;
+    }
+    setExporting(true);
+    try {
+      const resolvedMetrics =
+        metrics ??
+        (await loadFontMetrics(
+          config.template.family,
+          config.template.bold,
+          config.template.italic,
+        ));
+      const result = await buildPdf(config, resolvedMetrics);
+      downloadBytes(result.bytes, imageFileNameForPdf(config));
+      setToast({
+        tone: 'success',
+        message: `PDF exportado con ${result.pageCount} página${result.pageCount === 1 ? '' : 's'}. Revisa la carpeta de descargas.`,
+      });
+    } catch (error) {
+      setToast({
+        tone: 'error',
+        message:
+          error instanceof Error
+            ? error.message
+            : 'No se pudo generar el PDF. Inténtalo de nuevo.',
+      });
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  function handleFit() {
+    const width = previewScrollRef.current?.clientWidth ?? 0;
+    const available = width > 0 ? width : 700;
+    setZoom(fitZoomPct(available, prepared.layout.page.widthMm));
+  }
+
+  // Start with the whole A4 sheet visible so preview and PDF never disagree
+  // because the page is cropped by the preview panel.
+  useEffect(() => {
+    handleFit();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const statusTone = errors.length > 0 ? 'error' : warnings.length > 0 ? 'warning' : ready ? 'ready' : 'neutral';
+  const statusLabel =
+    errors.length > 0
+      ? `${errors.length} punto${errors.length === 1 ? '' : 's'} por resolver`
+      : warnings.length > 0
+        ? 'Listo con avisos'
+        : ready
+          ? 'Listo para exportar'
+          : 'Faltan datos';
+
+  const pageWidthPx = previewPageWidthPx(page?.widthMm ?? 210, zoom);
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <div className="brand">
+          <span className="brand-mark" aria-hidden="true">
+            <span />
+          </span>
+          <div className="brand-copy">
+            <span className="brand-name">Studioline</span>
+            <span className="brand-sub">Generador de tarjetas PDF</span>
+          </div>
+        </div>
+
+        <div className="summary" aria-label="Resumen del documento">
+          <div className="summary-item" title="Nombres válidos">
+            <Users size={16} />
+            <span>
+              <strong>{prepared.summary.nameCount}</strong> nombres
+            </span>
+          </div>
+          <div
+            className="summary-item"
+            title={`${prepared.summary.columns} columnas × ${prepared.summary.rows} filas por hoja`}
+          >
+            <LayoutGrid size={16} />
+            <span>
+              <strong>{prepared.summary.capacity || '—'}</strong> por hoja
+            </span>
+          </div>
+          <div className="summary-item" title="Páginas A4 necesarias">
+            <Files size={16} />
+            <span>
+              <strong>{prepared.summary.pageCount}</strong>{' '}
+              {prepared.summary.pageCount === 1 ? 'página' : 'páginas'}
+            </span>
+          </div>
+          <StatusPill tone={statusTone}>
+            {errors.length > 0 ? <XCircle size={13} /> : null}
+            {errors.length === 0 && warnings.length > 0 ? (
+              <AlertTriangle size={13} />
+            ) : null}
+            {statusTone === 'ready' ? <CheckCircle2 size={13} /> : null}
+            {statusLabel}
+          </StatusPill>
+        </div>
+
+        <div className="topbar-actions">
+          <button type="button" className="btn btn-secondary" onClick={handleGenerate} aria-label="Generar vista previa">
+            <Wand2 size={16} />
+            <span className="btn-label-long">Generar vista previa</span>
+            <span className="btn-label-short">Vista previa</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={handleExport}
+            disabled={exporting}
+          >
+            {exporting ? (
+              <Loader2 size={16} className="spin" />
+            ) : (
+              <Download size={16} />
+            )}
+            {exporting ? 'Generando…' : 'Exportar PDF'}
+          </button>
+        </div>
+      </header>
+
+      <main className="workspace">
+        <Sidebar
+          config={config}
+          prepared={prepared}
+          metrics={metrics}
+          imageLoading={imageLoading}
+          imageError={imageError}
+          sampleLoading={sampleLoading}
+          onPickFile={handlePickFile}
+          onLoadSample={handleLoadSample}
+          onRemoveImage={handleRemoveImage}
+          onPatchConfig={patchConfig}
+          onPatchCard={patchCard}
+          onPatchPrint={patchPrint}
+          onPatchTemplate={patchTemplate}
+          onResetTemplate={resetTemplate}
+          onResetConfig={handleResetConfig}
+        />
+
+        <div className="stage">
+          <div className="stage-inner">
+            <section className="editor-panel" aria-label="Editor de la tarjeta modelo">
+              <div className="panel-head">
+                <div>
+                  <h2>Tarjeta modelo</h2>
+                  <p>Este diseño se hereda en todas las tarjetas.</p>
+                </div>
+                <span className="badge">
+                  <Sparkles size={13} /> {sample}
+                </span>
+              </div>
+              <CardEditor
+                config={config}
+                sampleText={sample}
+                resolved={sampleResolved}
+                metrics={metrics}
+                onTemplateChange={patchTemplate}
+              />
+              <div className="inheritance-note">
+                <Info size={15} />
+                <p>
+                  Edita el nombre una sola vez. Las{' '}
+                  <strong>{prepared.summary.nameCount}</strong> tarjetas usarán la misma
+                  fuente, color, tamaño y posición; solo cambia el texto.
+                </p>
+              </div>
+              <div className="editor-metrics">
+                <span>
+                  Tarjeta <strong>{config.card.widthMm} × {config.card.heightMm} mm</strong>
+                </span>
+                <span>
+                  Cuadrícula{' '}
+                  <strong>
+                    {prepared.summary.columns} × {prepared.summary.rows}
+                  </strong>
+                </span>
+              </div>
+            </section>
+
+            <section className="preview-panel" aria-label="Vista previa del documento" ref={previewRef}>
+              <div className="preview-toolbar">
+                <div className="preview-title">
+                  <h2>Vista previa</h2>
+                  <span>
+                    Página {prepared.pages.length === 0 ? '0' : pageIndex + 1} de{' '}
+                    {prepared.pages.length}
+                  </span>
+                </div>
+
+                <div className="toolbar-group page-nav">
+                  <button
+                    type="button"
+                    className="icon-button"
+                    onClick={() => setPageIndex((current) => Math.max(0, current - 1))}
+                    disabled={pageIndex <= 0}
+                    aria-label="Página anterior"
+                    title="Página anterior"
+                  >
+                    <ChevronLeft size={17} />
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-button"
+                    onClick={() =>
+                      setPageIndex((current) =>
+                        Math.min(prepared.pages.length - 1, current + 1),
+                      )
+                    }
+                    disabled={pageIndex >= prepared.pages.length - 1}
+                    aria-label="Página siguiente"
+                    title="Página siguiente"
+                  >
+                    <ChevronRight size={17} />
+                  </button>
+                </div>
+
+                <div className="toolbar-group zoom-group">
+                  <button
+                    type="button"
+                    className="icon-button"
+                    onClick={() => setZoom((current) => Math.max(35, current - 10))}
+                    aria-label="Reducir zoom"
+                    title="Reducir zoom"
+                  >
+                    <Minus size={15} />
+                  </button>
+                  <input
+                    type="range"
+                    min={35}
+                    max={200}
+                    step={5}
+                    value={zoom}
+                    onChange={(event) => setZoom(Number(event.target.value))}
+                    aria-label="Zoom de la vista previa"
+                    className="zoom-slider"
+                  />
+                  <span className="zoom-value">{zoom}%</span>
+                  <button
+                    type="button"
+                    className="icon-button"
+                    onClick={() => setZoom((current) => Math.min(200, current + 10))}
+                    aria-label="Aumentar zoom"
+                    title="Aumentar zoom"
+                  >
+                    <Plus size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-button"
+                    onClick={handleFit}
+                    aria-label="Ajustar a la ventana"
+                    title="Ajustar a la ventana"
+                  >
+                    <Maximize size={15} />
+                  </button>
+                </div>
+
+                <div className="toolbar-group">
+                  <button
+                    type="button"
+                    className={`icon-button${showGuides ? ' is-active' : ''}`}
+                    onClick={() => setShowGuides((current) => !current)}
+                    aria-pressed={showGuides}
+                    aria-label="Mostrar guías de margen y tarjeta"
+                    title="Guías de margen y tarjeta"
+                  >
+                    {showGuides ? <Eye size={16} /> : <EyeOff size={16} />}
+                  </button>
+                  <button
+                    type="button"
+                    className={`icon-button${showThumbs ? ' is-active' : ''}`}
+                    onClick={() => setShowThumbs((current) => !current)}
+                    aria-pressed={showThumbs}
+                    aria-label="Mostrar miniaturas de todas las páginas"
+                    title="Miniaturas de todas las páginas"
+                  >
+                    <LayoutGrid size={16} />
+                  </button>
+                </div>
+              </div>
+
+              <div
+                className={`preview-scroll${prepared.pages.length === 0 ? ' is-empty' : ''}`}
+                ref={previewScrollRef}
+              >
+                {prepared.pages.length === 0 ? (
+                  <div className="empty-state">
+                    <span className="empty-icon">
+                      <Files size={26} />
+                    </span>
+                    <h3>Tu vista previa aparecerá aquí</h3>
+                    <p>
+                      {prepared.layout.error ??
+                        'Añade nombres a la lista y ajusta el tamaño de la tarjeta para empezar.'}
+                    </p>
+                  </div>
+                ) : page ? (
+                  <>
+                    {errors.length > 0 ? (
+                      <div className="preview-banner">
+                        <AlertTriangle size={16} />
+                        <span>
+                          {errors[0].message} La vista previa muestra la distribución,
+                          pero aún no se puede exportar.
+                        </span>
+                      </div>
+                    ) : null}
+                    <div className="page-stage">
+                      <div
+                        className="page-sheet"
+                        style={{ width: `${pageWidthPx}px` }}
+                      >
+                        <PagePreview
+                          prepared={prepared}
+                          pageIndex={pageIndex}
+                          showGuides={showGuides}
+                        />
+                      </div>
+                    </div>
+                    <div className="page-caption">
+                      <span>
+                        Página {pageIndex + 1} de {prepared.pages.length} · A4{' '}
+                        {config.print.orientation === 'portrait'
+                          ? 'vertical'
+                          : 'horizontal'}
+                      </span>
+                      <span>
+                        {page.cards.length} tarjeta{page.cards.length === 1 ? '' : 's'}{' '}
+                        en esta página
+                      </span>
+                    </div>
+                  </>
+                ) : null}
+              </div>
+
+              {showThumbs && prepared.pages.length > 0 ? (
+                <PageThumbnails
+                  prepared={prepared}
+                  current={pageIndex}
+                  onSelect={setPageIndex}
+                />
+              ) : null}
+            </section>
+          </div>
+        </div>
+      </main>
+
+      {toast ? (
+        <div className={`toast toast-${toast.tone}`} role="status">
+          {toast.tone === 'success' ? (
+            <CheckCircle2 size={18} />
+          ) : toast.tone === 'error' ? (
+            <AlertTriangle size={18} />
+          ) : (
+            <Info size={18} />
+          )}
+          <span>{toast.message}</span>
+          <button
+            type="button"
+            className="toast-close"
+            onClick={() => setToast(null)}
+            aria-label="Cerrar aviso"
+          >
+            <X size={15} />
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
