@@ -341,6 +341,19 @@ export function prepareDocument(
         'La rotación de una capa de texto debe ser un número.',
       );
     }
+    if (
+      !Number.isFinite(layer.opacity) ||
+      layer.opacity < 0 ||
+      layer.opacity > 1
+    ) {
+      issue(
+        issues,
+        'error',
+        'opacity-invalid',
+        `${field}.opacity`,
+        'La transparencia de una capa de texto debe estar entre 0 y 1.',
+      );
+    }
     if (!Number.isFinite(layer.xMm) || !Number.isFinite(layer.yMm)) {
       issue(
         issues,
@@ -388,6 +401,28 @@ export function prepareDocument(
         'position-invalid',
         field,
         'Las coordenadas de una capa de imagen deben ser números.',
+      );
+    }
+    if (!Number.isFinite(layer.rotationDeg)) {
+      issue(
+        issues,
+        'error',
+        'rotation-invalid',
+        `${field}.rotationDeg`,
+        'La rotación de una capa de imagen debe ser un número.',
+      );
+    }
+    if (
+      !Number.isFinite(layer.opacity) ||
+      layer.opacity < 0 ||
+      layer.opacity > 1
+    ) {
+      issue(
+        issues,
+        'error',
+        'opacity-invalid',
+        `${field}.opacity`,
+        'La transparencia de una capa de imagen debe estar entre 0 y 1.',
       );
     }
   }

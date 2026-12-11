@@ -527,6 +527,7 @@ export function createDefaultTemplate(card: CardSize): TextTemplate {
     autoFit: false,
     minFontSizePt: 6,
     allowOverflow: false,
+    opacity: 1,
   };
 }
 

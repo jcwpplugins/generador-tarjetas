@@ -1,8 +1,9 @@
 import type { AppConfig, FontMetrics } from '../domain/types';
 import { prepareDocument, issueMessages } from '../domain/document';
+import { fontKey } from '../domain/layers';
 import { loadFontBytes, loadFontMetrics } from '../fonts/metrics';
 import { dataUrlToBytes } from '../lib/binary';
-import { createCardPdf } from './createPdf';
+import { createCardPdf, type PdfImageInput } from './createPdf';
 
 export const DEFAULT_PDF_FILENAME = 'tarjetas_personalizadas.pdf';
 
@@ -29,7 +30,8 @@ export async function buildPdf(
     ));
 
   const prepared = prepareDocument(config, { metrics: resolvedMetrics });
-  if (!prepared.canExport || !prepared.config.image) {
+  const needsImage = prepared.config.cardBackground.kind === 'image';
+  if (!prepared.canExport || (needsImage && !prepared.config.image)) {
     throw new Error(
       issueMessages(prepared)[0] ??
         'La configuración no es válida para exportar el PDF.',
@@ -41,15 +43,39 @@ export async function buildPdf(
     config.template.bold,
     config.template.italic,
   );
-  const imageBytes = dataUrlToBytes(prepared.config.image.dataUrl);
+
+  // One font file per family + real style used by the extra text layers.
+  const layerFonts: Record<string, Uint8Array> = {};
+  for (const layer of prepared.config.extraTexts) {
+    const key = fontKey(layer.fontFamily, layer.bold, layer.italic);
+    if (layerFonts[key]) continue;
+    layerFonts[key] = await loadFontBytes(
+      layer.fontFamily,
+      layer.bold,
+      layer.italic,
+    );
+  }
+
+  const layerImages: PdfImageInput[] = prepared.config.extraImages.map(
+    (layer) => ({
+      bytes: dataUrlToBytes(layer.dataUrl),
+      mimeType: layer.mimeType,
+    }),
+  );
+
+  const imageBytes = prepared.config.image
+    ? dataUrlToBytes(prepared.config.image.dataUrl)
+    : null;
 
   const bytes = await createCardPdf({
     document: prepared,
-    image: {
-      bytes: imageBytes,
-      mimeType: prepared.config.image.mimeType,
-    },
+    image:
+      imageBytes && prepared.config.image
+        ? { bytes: imageBytes, mimeType: prepared.config.image.mimeType }
+        : null,
     fontBytes,
+    layerFonts,
+    layerImages,
   });
 
   return {

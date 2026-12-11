@@ -109,11 +109,96 @@
 - [x] Regenerar el PDF de ejemplo y verificar la incrustación de las 16 familias.
 - [x] Documentar licencias, limitaciones y script de descarga.
 
+## Fase 9 · Rediseño: capas de texto/imagen y flujo guiado (completada; pendiente revisión manual)
+
+Objetivo: que un usuario nuevo entienda la app en segundos (flujo guiado por pasos)
+y poder añadir varios textos estáticos e imágenes decorativas que se heredan en
+todas las tarjetas. El nombre por tarjeta sigue siendo el único texto variable.
+
+Reglas de coordinación: cada tarea declara sus archivos propietarios; nunca dos
+tareas tocan el mismo archivo a la vez; tras cada tarea se ejecuta `npm test` y
+queda verde antes de pasar a la siguiente. No se hace `git push github` (despliegue)
+hasta que el usuario revise.
+
+### T9.1 · Modelo de dominio (capas) — HECHA
+
+- [x] `src/domain/types.ts`: `TextLayer` e `ImageLayer` (con `rotationDeg`);
+      `extraTexts`/`extraImages` en `AppConfig`; `cardBackground` imagen/color.
+- [x] `src/domain/defaults.ts`: `createDefaultLayers()`; por defecto sin capas extra.
+- [x] `src/domain/persistence.ts`: saneado y migración campo a campo.
+- [x] `src/domain/document.ts`: capas en el modelo preparado y validaciones.
+- [x] Pruebas de dominio: herencia, migración y saneado (`tests/layers.test.ts`).
+- [x] `npm test` verde.
+
+### T9.2 · Render de capas (vista previa SVG + PDF) — HECHA
+
+- [x] Vista previa SVG con textos e imágenes en cada tarjeta y fondo por color.
+- [x] `src/pdf/createPdf.ts`: textos extra como contornos de su TTF; cada imagen
+      incrustada una vez; fondo por color; rotación de imagen alrededor del centro.
+- [x] Pruebas PDF: capas en posición, fondo por color y rotación de imagen.
+- [x] `npm test` verde.
+
+### T9.3 · Editor de capas (UI) — HECHA
+
+- [x] Edición sobre la tarjeta modelo con inspector contextual y clic fuera.
+- [x] Paso "Fondo": imagen o color sólido (hex + swatches).
+- [x] Opciones de texto: familia, tamaño, color, negrita/cursiva, rotación, X/Y y
+      contenido editable.
+- [x] Opciones de imagen: sustituir archivo, tamaño, posición, rotación y quitar.
+- [x] Lista de elementos: añadir texto, añadir imagen, seleccionar y quitar.
+- [x] `CardEditor`: arrastre, teclado y clic fuera.
+- [x] Pruebas UI: selección, alta/baja, estilos, arrastre, persistencia.
+- [x] `npm test` verde.
+
+### T9.4 · Flujo guiado por pasos — HECHA
+
+- [x] Panel lateral en pasos Fondo → Tamaño y hoja → Textos → Exportar, con
+      navegación Anterior/Siguiente y estado visual del paso actual.
+- [x] Lo avanzado (márgenes, huecos, cortes) en el desplegable "Avanzado".
+- [x] Lenguaje claro y pistas de ayuda para usuario nuevo.
+- [x] Pruebas UI actualizadas a la nueva estructura.
+- [x] `npm test` verde.
+
+### T9.5 · Integración, documentación y revisión — HECHA (revisión manual pendiente)
+
+- [x] Suite completa verde (129 pruebas) y `npm run build` limpio.
+- [x] `README.md`, `SPEC.md`, `DECISIONS.md` y `TASKS.md` actualizados.
+- [ ] Revisión manual con el usuario (sin desplegar hasta su aprobación).
+
+### T9.6 · Manipulación directa en la tarjeta modelo — HECHA
+
+- [x] Tiradores de tamaño en las cuatro esquinas del elemento seleccionado.
+- [x] Tirador circular de rotación sobre el elemento seleccionado.
+- [x] Texto y nombre: las esquinas escalan el tamaño de fuente; el círculo rota
+      alrededor de la línea base.
+- [x] Imagen: las esquinas escalan ancho/alto conservando la proporción; el círculo
+      rota alrededor del centro, igual en vista previa y PDF.
+- [x] Volteo horizontal y vertical de imágenes (`flipX`/`flipY`), con botones en el
+      inspector y rotación continua sin el límite de ±180°.
+- [x] Pruebas UI de redimensionado y rotación de texto e imagen; pruebas PDF de
+      rotación y de volteo H/V de imagen.
+- [x] `npm test` verde.
+
+### T9.7 · Recorte por desbordamiento y transparencia — HECHA
+
+- [x] Las imágenes pueden salir de la tarjeta: `clampImageLayer` permite
+      coordenadas negativas y solo exige 3 mm visibles sobre la tarjeta.
+- [x] Las imágenes se pueden ampliar por encima del tamaño de la tarjeta (hasta
+      1000 mm); el desbordamiento se recorta al exportar.
+- [x] El lienzo del editor mide exactamente la tarjeta: sin margen, fondo, borde,
+      sombra ni radio. El arrastre fuera sigue funcionando por captura de puntero y
+      los tiradores exteriores se ven con `overflow: visible`.
+- [x] La vista previa y el PDF recortan el desbordamiento al borde de la tarjeta.
+- [x] `opacity` (0–1) en nombre, capas de texto y capas de imagen, con control de
+      transparencia en porcentaje en el inspector.
+- [x] Saneado y validación de `opacity`; migración de configuraciones antiguas a 1.
+- [x] Pruebas PDF de recorte y de opacidad; pruebas UI de arrastre fuera de la
+      tarjeta y de transparencia.
+- [x] `npm test` verde.
+
 ## Trabajo futuro (fuera de alcance)
 
-- [ ] Persistencia local de proyectos.
 - [ ] Otros tamaños de papel (Carta, Legal, A5).
-- [ ] Múltiples campos de texto o texto multilínea.
 - [ ] Sangrado/bleed y marcas de registro.
 - [ ] Importación/exportación de configuración JSON.
 - [ ] Reducir el tamaño del bundle mediante carga diferida de pdf-lib.

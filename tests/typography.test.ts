@@ -40,6 +40,7 @@ function template(overrides: Partial<TextTemplate> = {}): TextTemplate {
     autoFit: true,
     minFontSizePt: 2,
     allowOverflow: false,
+    opacity: 1,
     ...overrides,
   };
 }

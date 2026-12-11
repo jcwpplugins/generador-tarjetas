@@ -1,4 +1,4 @@
-﻿import * as fontkitModule from '@pdf-lib/fontkit';
+﻿﻿import * as fontkitModule from '@pdf-lib/fontkit';
 import {
   PDFDocument,
   type PDFImage,
@@ -12,11 +12,17 @@ import {
   pushGraphicsState,
   rgb,
 } from 'pdf-lib';
-import type { PreparedDocument, ResolvedCard, ImageMime } from '../domain/types';
+import type {
+  PreparedDocument,
+  ResolvedCard,
+  ImageMime,
+  TextLayer,
+} from '../domain/types';
 import { MM_TO_PT } from '../domain/types';
-import { imageFitRect } from '../domain/geometry';
+import { imageFitRect, imageTransformAnchor } from '../domain/geometry';
 import { parseHexColor } from '../domain/typography';
 import { issueMessages } from '../domain/document';
+import { fontKey } from '../domain/layers';
 
 interface GlyphPathCommand {
   command: string;
@@ -156,26 +162,36 @@ export interface PdfImageInput {
 
 export interface CreatePdfInput {
   document: PreparedDocument;
-  image: PdfImageInput;
+  /** Background image bytes; `null` when the card background is a solid colour. */
+  image: PdfImageInput | null;
   /** Bytes of the TTF variant selected in the template. */
   fontBytes: Uint8Array;
+  /**
+   * Font bytes for the extra text layers, keyed by `fontKey(family, bold,
+   * italic)`. A missing entry falls back to the template font.
+   */
+  layerFonts?: Record<string, Uint8Array>;
+  /** Image bytes for the extra image layers, in `extraImages` order. */
+  layerImages?: PdfImageInput[];
 }
 
 /**
  * Builds the final document with the same geometry used by the preview.
  * Página, tarjetas y texto se emiten en milímetros convertidos a puntos PDF.
  *
- * El nombre se dibuja como contornos vectoriales del mismo TTF que usa la
- * vista previa, en lugar de incrustar la fuente: pdf-lib corrompe el PDF con
- * varias familias (Anton SC, Pacifico, Inter) tanto al incrustar la fuente
- * completa como al generar un subconjunto, y el resultado dejaba de coincidir
- * con la vista previa. Con contornos el resultado es idéntico para las 16
- * familias y sigue siendo vectorial.
+ * El nombre y las capas de texto se dibujan como contornos vectoriales del
+ * mismo TTF que usa la vista previa, en lugar de incrustar la fuente: pdf-lib
+ * corrompe el PDF con varias familias (Anton SC, Pacifico, Inter) tanto al
+ * incrustar la fuente completa como al generar un subconjunto, y el resultado
+ * dejaba de coincidir con la vista previa. Con contornos el resultado es
+ * idéntico para las 16 familias y sigue siendo vectorial.
  */
 export async function createCardPdf({
   document: prepared,
   image,
   fontBytes,
+  layerFonts = {},
+  layerImages = [],
 }: CreatePdfInput): Promise<Uint8Array> {
   if (!prepared.canExport) {
     throw new Error(
@@ -202,16 +218,55 @@ export async function createCardPdf({
     );
   }
 
-  let embeddedImage: PDFImage;
-  try {
-    embeddedImage =
-      image.mimeType === 'image/png'
-        ? await pdf.embedPng(image.bytes)
-        : await pdf.embedJpg(image.bytes);
-  } catch {
-    throw new Error(
-      'No se pudo incrustar la imagen de fondo. Comprueba que el archivo PNG o JPG no esté dañado.',
-    );
+  const layerFontCache = new Map<string, FontkitFont>();
+  function layerFont(layer: TextLayer): FontkitFont {
+    const key = fontKey(layer.fontFamily, layer.bold, layer.italic);
+    const cached = layerFontCache.get(key);
+    if (cached) return cached;
+    const bytes = layerFonts[key];
+    if (!bytes) return font;
+    try {
+      const created = fontkit.create(bytes);
+      layerFontCache.set(key, created);
+      return created;
+    } catch {
+      return font;
+    }
+  }
+
+  let embeddedImage: PDFImage | null = null;
+  if (image) {
+    try {
+      embeddedImage =
+        image.mimeType === 'image/png'
+          ? await pdf.embedPng(image.bytes)
+          : await pdf.embedJpg(image.bytes);
+    } catch {
+      throw new Error(
+        'No se pudo incrustar la imagen de fondo. Comprueba que el archivo PNG o JPG no esté dañado.',
+      );
+    }
+  }
+
+  // Each decorative image is embedded once and reused by every card.
+  const embeddedLayers: (PDFImage | null)[] = [];
+  for (let index = 0; index < prepared.config.extraImages.length; index += 1) {
+    const input = layerImages[index];
+    if (!input) {
+      embeddedLayers.push(null);
+      continue;
+    }
+    try {
+      embeddedLayers.push(
+        input.mimeType === 'image/png'
+          ? await pdf.embedPng(input.bytes)
+          : await pdf.embedJpg(input.bytes),
+      );
+    } catch {
+      throw new Error(
+        'No se pudo incrustar una imagen decorativa. Comprueba que el archivo PNG o JPG no esté dañado.',
+      );
+    }
   }
 
   const template = prepared.config.template;
@@ -224,20 +279,6 @@ export async function createCardPdf({
     const resolvedCards = prepared.pages[pageLayout.index] ?? [];
 
     for (const card of resolvedCards) {
-      const fit = imageFitRect(
-        card.rect.width,
-        card.rect.height,
-        prepared.config.image?.widthPx ?? 1,
-        prepared.config.image?.heightPx ?? 1,
-        prepared.config.fitMode,
-      );
-      const imageX = mm(card.rect.x + fit.x);
-      const imageY = pagePoint(
-        pageLayout.heightMm,
-        card.rect.y + fit.y,
-        fit.height,
-      );
-
       const baselineY = pagePoint(
         pageLayout.heightMm,
         card.rect.y,
@@ -254,6 +295,7 @@ export async function createCardPdf({
           y: baselineY,
           scale: textScale,
           color: rgb(color.r, color.g, color.b),
+          opacity: template.opacity,
           rotate: degrees(pdfRotation),
         });
       };
@@ -261,12 +303,54 @@ export async function createCardPdf({
       // The background always needs clipping; text is clipped only when the
       // template forbids overflowing the card.
       pushCardClip(page, card, pageLayout.heightMm);
-      page.drawImage(embeddedImage, {
-        x: imageX,
-        y: imageY,
-        width: mm(fit.width),
-        height: mm(fit.height),
+      if (card.background.kind === 'color') {
+        const fill = parseHexColor(card.background.colorHex);
+        page.drawRectangle({
+          x: mm(card.rect.x),
+          y: pagePoint(pageLayout.heightMm, card.rect.y, card.rect.height),
+          width: mm(card.rect.width),
+          height: mm(card.rect.height),
+          color: rgb(fill.r, fill.g, fill.b),
+        });
+      } else if (embeddedImage) {
+        const fit = imageFitRect(
+          card.rect.width,
+          card.rect.height,
+          prepared.config.image?.widthPx ?? 1,
+          prepared.config.image?.heightPx ?? 1,
+          prepared.config.fitMode,
+        );
+        page.drawImage(embeddedImage, {
+          x: mm(card.rect.x + fit.x),
+          y: pagePoint(pageLayout.heightMm, card.rect.y + fit.y, fit.height),
+          width: mm(fit.width),
+          height: mm(fit.height),
+        });
+      }
+
+      card.extraImages.forEach((layer, index) => {
+        const embedded = embeddedLayers[index];
+        if (!embedded) return;
+        const anchor = imageTransformAnchor(
+          card.rect.x + layer.xMm,
+          card.rect.y + layer.yMm,
+          layer.widthMm,
+          layer.heightMm,
+          layer.rotationDeg,
+          layer.flipX,
+          layer.flipY,
+          pageLayout.heightMm,
+        );
+        page.drawImage(embedded, {
+          x: mm(anchor.x),
+          y: mm(anchor.y),
+          width: mm(layer.flipX ? -layer.widthMm : layer.widthMm),
+          height: mm(layer.flipY ? -layer.heightMm : layer.heightMm),
+          rotate: degrees(-(((layer.rotationDeg % 360) + 360) % 360)),
+          opacity: layer.opacity,
+        });
       });
+
       if (!template.allowOverflow) {
         drawName();
       }
@@ -275,6 +359,24 @@ export async function createCardPdf({
       if (template.allowOverflow) {
         drawName();
       }
+
+      // Extra texts always stay inside their card.
+      pushCardClip(page, card, pageLayout.heightMm);
+      for (const layer of card.extraTexts) {
+        if (layer.text.trim().length === 0) continue;
+        const layerOutline = textOutlinePath(layerFont(layer), layer.text);
+        if (!layerOutline) continue;
+        const layerColor = parseHexColor(layer.color);
+        page.drawSvgPath(layerOutline, {
+          x: mm(card.rect.x + layer.xMm),
+          y: pagePoint(pageLayout.heightMm, card.rect.y, layer.yMm),
+          scale: layer.fontSizePt / layerFont(layer).unitsPerEm,
+          color: rgb(layerColor.r, layerColor.g, layerColor.b),
+          opacity: layer.opacity,
+          rotate: degrees(-(((layer.rotationDeg % 360) + 360) % 360)),
+        });
+      }
+      popCardClip(page);
 
       if (prepared.config.print.cutLines) {
         page.drawRectangle({

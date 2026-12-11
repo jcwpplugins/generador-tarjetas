@@ -84,6 +84,8 @@ export interface TextTemplate {
   autoFit: boolean;
   minFontSizePt: number;
   allowOverflow: boolean;
+  /** 0 = invisible, 1 = opaque. */
+  opacity: number;
 }
 
 /**
@@ -106,6 +108,8 @@ export interface TextLayer {
   xMm: number;
   /** Anchor Y in mm from the card's top edge. */
   yMm: number;
+  /** 0 = invisible, 1 = opaque. */
+  opacity: number;
 }
 
 /**
@@ -122,6 +126,14 @@ export interface ImageLayer {
   yMm: number;
   widthMm: number;
   heightMm: number;
+  /** Clockwise rotation in degrees around the layer's centre. */
+  rotationDeg: number;
+  /** Mirrors the image horizontally around its centre. */
+  flipX: boolean;
+  /** Mirrors the image vertically around its centre. */
+  flipY: boolean;
+  /** 0 = invisible, 1 = opaque. */
+  opacity: number;
 }
 
 /**

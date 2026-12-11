@@ -20,7 +20,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import { Sidebar } from './components/Sidebar';
+import { Sidebar, type StepId } from './components/Sidebar';
 import { CardEditor } from './components/CardEditor';
 import { PagePreview, PageThumbnails } from './components/PagePreview';
 import { StatusPill } from './components/ui';
@@ -40,8 +40,22 @@ import {
 } from './domain/imageStore';
 import type { BackgroundImage } from './domain/types';
 import { fitZoomPct, previewPageWidthPx } from './domain/preview';
-import type { AppConfig, CardSize, PrintSettings, TextTemplate } from './domain/types';
+import type {
+  AppConfig,
+  CardBackground,
+  CardSize,
+  ImageLayer,
+  PrintSettings,
+  TextLayer,
+  TextTemplate,
+} from './domain/types';
 import { createDefaultTemplate, resolveText } from './domain/typography';
+import {
+  clampImageLayer,
+  clampTextLayer,
+  createImageLayer,
+  createTextLayer,
+} from './domain/layers';
 import { sampleName } from './domain/document';
 import { useFontMetrics } from './hooks/useFontMetrics';
 import { loadSampleBackground, readImageFile } from './lib/image';
@@ -69,6 +83,8 @@ export default function App() {
   const [showGuides, setShowGuides] = useState(true);
   const [showThumbs, setShowThumbs] = useState(true);
   const [toast, setToast] = useState<ToastState | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>('name');
+  const [step, setStep] = useState<StepId>('fondo');
   const [imageStoreAvailable] = useState(() => isImageStoreAvailable());
   // Nothing is saved until the stored image has been read back; otherwise the
   // initial (image-less) state would overwrite it.
@@ -233,6 +249,12 @@ export default function App() {
           xMm: round(resolved.anchorXmm),
           yMm: round(resolved.anchorYmm),
         },
+        extraTexts: current.extraTexts.map((layer) =>
+          clampTextLayer(layer, nextCard),
+        ),
+        extraImages: current.extraImages.map((layer) =>
+          clampImageLayer(layer, nextCard),
+        ),
       };
     });
   }
@@ -267,6 +289,76 @@ export default function App() {
     setConfig((current) => ({
       ...current,
       template: createDefaultTemplate(current.card),
+    }));
+  }
+
+  function handleSelect(id: string | null) {
+    setSelectedId(id);
+    if (id) setStep('textos');
+  }
+
+  function patchBackground(patch: Partial<CardBackground>) {    setConfig((current) => ({
+      ...current,
+      cardBackground: { ...current.cardBackground, ...patch },
+    }));
+  }
+
+  function addTextLayer() {
+    const layer = createTextLayer(config.card);
+    setConfig((current) => ({
+      ...current,
+      extraTexts: [...current.extraTexts, layer],
+    }));
+    handleSelect(layer.id);
+  }
+
+  async function addImageLayer(file: File) {
+    try {
+      const image = await readImageFile(file);
+      const layer = createImageLayer(image, config.card);
+      setConfig((current) => ({
+        ...current,
+        extraImages: [...current.extraImages, layer],
+      }));
+      handleSelect(layer.id);
+      setToast({ tone: 'success', message: 'Imagen decorativa añadida.' });
+    } catch (error) {
+      setToast({
+        tone: 'error',
+        message:
+          error instanceof Error
+            ? error.message
+            : 'No se pudo añadir la imagen decorativa.',
+      });
+    }
+  }
+
+  function removeLayer(id: string) {
+    setConfig((current) => ({
+      ...current,
+      extraTexts: current.extraTexts.filter((layer) => layer.id !== id),
+      extraImages: current.extraImages.filter((layer) => layer.id !== id),
+    }));
+    setSelectedId((current) => (current === id ? 'name' : current));
+  }
+
+  function patchTextLayer(id: string, patch: Partial<TextLayer>) {
+    setConfig((current) => ({
+      ...current,
+      extraTexts: current.extraTexts.map((layer) => {
+        if (layer.id !== id) return layer;
+        return clampTextLayer({ ...layer, ...patch }, current.card);
+      }),
+    }));
+  }
+
+  function patchImageLayer(id: string, patch: Partial<ImageLayer>) {
+    setConfig((current) => ({
+      ...current,
+      extraImages: current.extraImages.map((layer) => {
+        if (layer.id !== id) return layer;
+        return clampImageLayer({ ...layer, ...patch }, current.card);
+      }),
     }));
   }
 
@@ -491,15 +583,27 @@ export default function App() {
           imageLoading={imageLoading}
           imageError={imageError}
           sampleLoading={sampleLoading}
+          selectedId={selectedId}
+          exporting={exporting}
+          step={step}
+          onStepChange={setStep}
+          onSelect={handleSelect}
           onPickFile={handlePickFile}
           onLoadSample={handleLoadSample}
           onRemoveImage={handleRemoveImage}
+          onAddText={addTextLayer}
+          onAddImage={addImageLayer}
+          onRemoveLayer={removeLayer}
           onPatchConfig={patchConfig}
           onPatchCard={patchCard}
           onPatchPrint={patchPrint}
           onPatchTemplate={patchTemplate}
+          onPatchTextLayer={patchTextLayer}
+          onPatchImageLayer={patchImageLayer}
+          onPatchBackground={patchBackground}
           onResetTemplate={resetTemplate}
           onResetConfig={handleResetConfig}
+          onExport={handleExport}
         />
 
         <div className="stage">
@@ -519,7 +623,11 @@ export default function App() {
                 sampleText={sample}
                 resolved={sampleResolved}
                 metrics={metrics}
+                selectedId={selectedId}
+                onSelect={handleSelect}
                 onTemplateChange={patchTemplate}
+                onTextLayerChange={patchTextLayer}
+                onImageLayerChange={patchImageLayer}
               />
               <div className="inheritance-note">
                 <Info size={15} />

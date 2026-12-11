@@ -573,6 +573,202 @@ p {
   padding: 16px 14px 44px;
 }
 
+/* ------------------------------------------------------------------------- */
+/* Guided steps                                                              */
+/* ------------------------------------------------------------------------- */
+.step-nav {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.025);
+}
+
+.step-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 7px 3px 6px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1.15;
+  text-align: center;
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.step-chip:hover {
+  background: #f1f5f9;
+  color: var(--ink);
+}
+
+.step-chip-num {
+  display: grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  border-radius: 999px;
+  background: #eef2f7;
+  color: #64748b;
+  font-size: 9.5px;
+  font-weight: 700;
+}
+
+.step-chip.is-done .step-chip-num {
+  background: #e8f5ec;
+  color: #1f7a45;
+}
+
+.step-chip.is-active {
+  border-color: #eadcb6;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.step-chip.is-active .step-chip-num {
+  background: var(--navy);
+  color: #e6ca83;
+}
+
+.step-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 2px 2px 0;
+}
+
+.step-footer-label {
+  color: var(--faint);
+  font-size: 9.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------------- */
+/* Element list and inspector                                                */
+/* ------------------------------------------------------------------------- */
+.element-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.element-row-wrap {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+}
+
+.element-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 1;
+  min-width: 0;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 10.5px;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease;
+}
+
+.element-row:hover {
+  border-color: #cbd5e1;
+  background: #f8fafc;
+}
+
+.element-row.is-selected {
+  border-color: #d9c184;
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px rgba(224, 194, 112, 0.35);
+}
+
+.element-row svg {
+  flex: none;
+  color: #7c8ba0;
+}
+
+.element-row.is-selected svg {
+  color: #9a7a29;
+}
+
+.element-name {
+  flex: none;
+  font-weight: 650;
+}
+
+.element-meta {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 9.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.element-remove {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  color: #94a3b8;
+  cursor: pointer;
+}
+
+.element-remove:hover {
+  border-color: #fecaca;
+  background: #fef2f2;
+  color: #dc2626;
+}
+
+.element-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.swatch-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.swatch {
+  width: 24px;
+  height: 24px;
+  border: 1px solid rgba(15, 23, 42, 0.18);
+  border-radius: 7px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35);
+  cursor: pointer;
+}
+
+.swatch.is-active {
+  outline: 2px solid var(--navy);
+  outline-offset: 1px;
+}
+
+
 .stage {
   min-width: 0;
   min-height: 0;
@@ -1610,19 +1806,15 @@ p {
 
 .card-editor-frame {
   position: relative;
-  border: 1px solid #dbe2eb;
-  border-radius: 12px;
-  overflow: hidden;
-  background: #263447;
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.05),
-    0 8px 20px rgba(15, 23, 42, 0.12);
+  overflow: visible;
+  background: transparent;
 }
 
 .card-editor-svg {
   display: block;
   width: 100%;
   height: auto;
+  overflow: visible;
   outline: none;
   touch-action: none;
   user-select: none;

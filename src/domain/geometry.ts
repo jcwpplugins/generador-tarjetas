@@ -65,3 +65,38 @@ export function rectWithin(inner: Rect, outer: Rect, epsilon = 1e-6): boolean {
     inner.y + inner.height <= outer.y + outer.height + epsilon
   );
 }
+
+/**
+ * Anchor (PDF points, Y up) for `drawImage` so that a rotation plus an optional
+ * mirror happen around the box centre instead of the anchor corner.
+ *
+ * `drawImage` always transforms around the point it is given, and it applies
+ * `scale(width, height)`; a negative width or height mirrors the image. The
+ * local centre therefore moves to half the signed size, and the anchor is the
+ * centre pulled back through the inverse rotation.
+ *
+ * `x`/`y` are absolute page coordinates in mm with Y down, `pageHeightMm` is the
+ * page height, and the result is in mm with Y up.
+ */
+export function imageTransformAnchor(
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  rotationDeg: number,
+  flipX = false,
+  flipY = false,
+  pageHeightMm = 0,
+): { x: number; y: number } {
+  const theta = (-rotationDeg * Math.PI) / 180;
+  const cos = Math.cos(theta);
+  const sin = Math.sin(theta);
+  const centerX = x + width / 2;
+  const centerY = pageHeightMm - y - height / 2;
+  const localX = (flipX ? -width : width) / 2;
+  const localY = (flipY ? -height : height) / 2;
+  return {
+    x: centerX - (localX * cos - localY * sin),
+    y: centerY - (localX * sin + localY * cos),
+  };
+}

@@ -6,10 +6,11 @@ import { createDefaultConfig } from '../../src/domain/defaults';
 import { prepareDocument } from '../../src/domain/document';
 import { STORAGE_KEY } from '../../src/domain/persistence';
 import { PT_TO_MM } from '../../src/domain/types';
+import { readImageFile } from '../../src/lib/image';
 
 vi.mock('../../src/lib/image', () => ({
   loadSampleBackground: vi.fn().mockRejectedValue(new Error('sin ejemplo')),
-  readImageFile: vi.fn().mockRejectedValue(new Error('archivo inválido')),
+  readImageFile: vi.fn(),
   formatBytes: (bytes: number) => `${bytes} B`,
 }));
 
@@ -41,6 +42,48 @@ function openPositionFields() {
   if (!details) throw new Error('No se encontró el desplegable de posición.');
   details.open = true;
   return details;
+}
+
+async function openStep(label: string) {
+  const user = userEvent.setup();
+  await user.click(
+    screen.getByRole('button', { name: new RegExp(`^\\d\\s*${label}$`) }),
+  );
+}
+
+function mockEditorRect(editor: SVGSVGElement) {
+  Object.assign(editor, {
+    getBoundingClientRect: () => ({
+      x: 0,
+      y: 0,
+      left: 0,
+      top: 0,
+      right: 300,
+      bottom: 300,
+      width: 300,
+      height: 300,
+      toJSON: () => ({}),
+    }),
+    setPointerCapture: vi.fn(),
+    hasPointerCapture: () => false,
+    releasePointerCapture: vi.fn(),
+  });
+}
+
+/**
+ * Converts card millimetres into client pixels for the mocked 300×300 editor.
+ * The canvas is exactly the card, so there is no padding to compensate.
+ */
+function editorPoint(
+  xMm: number,
+  yMm: number,
+  cardW = 50,
+  cardH = 70,
+): { clientX: number; clientY: number } {
+  return {
+    clientX: (xMm / cardW) * 300,
+    clientY: (yMm / cardH) * 300,
+  };
 }
 
 describe('application interface', () => {
@@ -123,6 +166,7 @@ describe('application interface', () => {
 
   it('updates the page count when names change and ignores blank lines', async () => {
     const { container } = await renderApp();
+    await openStep('Textos');
     const textarea = screen.getByRole('textbox', { name: /Lista de nombres/i });
     fireEvent.change(textarea, { target: { value: 'María\n\n  \nCarlos' } });
 
@@ -138,6 +182,7 @@ describe('application interface', () => {
 
   it('shows a validation error when the name list is empty', async () => {
     await renderApp();
+    await openStep('Textos');
     const textarea = screen.getByRole('textbox', { name: /Lista de nombres/i });
     fireEvent.change(textarea, { target: { value: '' } });
 
@@ -151,6 +196,7 @@ describe('application interface', () => {
 
   it('recomputes to 1 landscape page for 10 names', async () => {
     await renderApp();
+    await openStep('Tamaño y hoja');
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Horizontal' }));
 
@@ -165,6 +211,7 @@ describe('application interface', () => {
 
   it('updates the preview text colour, weight and font family immediately', async () => {
     const { container } = await renderApp();
+    await openStep('Textos');
     const user = userEvent.setup();
     const colour = screen.getByRole('textbox', { name: /Color hexadecimal/i });
     fireEvent.change(colour, { target: { value: '#ff0000' } });
@@ -184,6 +231,7 @@ describe('application interface', () => {
 
   it('previews every font in its own typeface and disables unsupported styles', async () => {
     const { container } = await renderApp();
+    await openStep('Textos');
     const user = userEvent.setup();
     const trigger = screen.getByRole('button', { name: /Familia/ });
     expect(trigger).toHaveTextContent('Inter');
@@ -217,6 +265,7 @@ describe('application interface', () => {
 
   it('moves the name with the arrow keys and updates the X coordinate', async () => {
     const { container } = await renderApp();
+    await openStep('Textos');
     openPositionFields();
     const editor = container.querySelector('.card-editor-svg') as SVGSVGElement;
     expect(editor).not.toBeNull();
@@ -231,6 +280,7 @@ describe('application interface', () => {
 
   it('moves the name by dragging it inside the card', async () => {
     const { container } = await renderApp();
+    await openStep('Textos');
     openPositionFields();
     const editor = container.querySelector('.card-editor-svg') as SVGSVGElement;
     const handle = screen.getByTestId('text-drag-handle');
@@ -254,13 +304,11 @@ describe('application interface', () => {
     fireEvent.pointerDown(handle, {
       button: 0,
       pointerId: 7,
-      clientX: 150,
-      clientY: 210,
+      ...editorPoint(25, 35),
     });
     fireEvent.pointerMove(editor, {
       pointerId: 7,
-      clientX: 165,
-      clientY: 225,
+      ...editorPoint(27.5, 38.5),
     });
     fireEvent.pointerUp(editor, { pointerId: 7 });
 
@@ -276,6 +324,7 @@ describe('application interface', () => {
 
   it('restores the saved configuration after a reload', async () => {
     const first = await renderApp();
+    await openStep('Textos');
     const textarea = screen.getByRole('textbox', { name: /Lista de nombres/i });
     fireEvent.change(textarea, { target: { value: 'Ana\nLuis' } });
 
@@ -290,6 +339,7 @@ describe('application interface', () => {
 
     first.unmount();
     await renderApp();
+    await openStep('Textos');
 
     expect(screen.getByLabelText('Resumen del documento')).toHaveTextContent(
       '2 nombres',
@@ -301,6 +351,7 @@ describe('application interface', () => {
 
   it('resets the stored configuration to the defaults', async () => {
     await renderApp();
+    await openStep('Textos');
     const user = userEvent.setup();
     const textarea = screen.getByRole('textbox', { name: /Lista de nombres/i });
     fireEvent.change(textarea, { target: { value: 'Ana\nLuis' } });
@@ -311,6 +362,7 @@ describe('application interface', () => {
       );
     });
 
+    await openStep('Exportar');
     await user.click(
       screen.getByRole('button', { name: /Restablecer configuración guardada/i }),
     );
@@ -320,6 +372,7 @@ describe('application interface', () => {
         '10 nombres',
       );
     });
+    await openStep('Textos');
     expect(screen.getByRole('textbox', { name: /Lista de nombres/i })).toHaveValue(
       createDefaultConfig().namesText,
     );
@@ -327,6 +380,7 @@ describe('application interface', () => {
 
   it('shows the simplified typography section with position collapsed', async () => {
     await renderApp();
+    await openStep('Textos');
     expect(screen.queryByText('Ajuste automático')).not.toBeInTheDocument();
     expect(screen.queryByText('Permitir desbordamiento')).not.toBeInTheDocument();
     expect(screen.queryByText('Alineación horizontal')).not.toBeInTheDocument();
@@ -346,6 +400,516 @@ describe('application interface', () => {
     expect(
       screen.getByRole('spinbutton', { name: /Posición Y/i }),
     ).toBeInTheDocument();
+  });
+
+  it('adds a text layer, edits it and removes it', async () => {
+    const { container } = await renderApp();
+    await openStep('Textos');
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole('button', { name: /Añadir texto/i }));
+    expect(
+      screen.getByRole('list', { name: 'Elementos de la tarjeta' }),
+    ).toHaveTextContent('Texto');
+
+    const content = screen.getByRole('textbox', { name: 'Contenido' });
+    fireEvent.change(content, { target: { value: 'Hola' } });
+
+    await waitFor(() => {
+      const painted = Array.from(
+        container.querySelectorAll('.page-sheet .page-svg text'),
+      ).filter((node) => node.textContent === 'Hola');
+      expect(painted).toHaveLength(10);
+    });
+
+    fireEvent.change(screen.getByRole('textbox', { name: /Color hexadecimal/i }), {
+      target: { value: '#00ff00' },
+    });
+    await waitFor(() => {
+      const painted = Array.from(
+        container.querySelectorAll('.page-sheet .page-svg text'),
+      ).find((node) => node.textContent === 'Hola');
+      expect(painted?.getAttribute('fill')).toBe('#00ff00');
+    });
+
+    await user.click(screen.getByRole('button', { name: /Quitar este texto/i }));
+    await waitFor(() => {
+      expect(
+        Array.from(container.querySelectorAll('.page-sheet .page-svg text')).some(
+          (node) => node.textContent === 'Hola',
+        ),
+      ).toBe(false);
+    });
+  });
+
+  it('moves the selected text layer with the arrow keys', async () => {
+    const { container } = await renderApp();
+    await openStep('Textos');
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: /Añadir texto/i }));
+
+    const details = screen.getByText('Posición y rotación').closest('details');
+    if (!details) throw new Error('No se encontró el desplegable de posición.');
+    details.open = true;
+    expect(screen.getByRole('spinbutton', { name: /Posición X/i })).toHaveValue(25);
+
+    const editor = container.querySelector('.card-editor-svg') as SVGSVGElement;
+    fireEvent.keyDown(editor, { key: 'ArrowRight' });
+
+    await waitFor(() => {
+      expect(screen.getByRole('spinbutton', { name: /Posición X/i })).toHaveValue(
+        25.5,
+      );
+    });
+  });
+
+  it('resizes the selected text layer with a corner handle', async () => {
+    const { container } = await renderApp();
+    await openStep('Textos');
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: /Añadir texto/i }));
+    openPositionFields();
+
+    const editor = container.querySelector('.card-editor-svg') as SVGSVGElement;
+    mockEditorRect(editor);
+    const handle = container.querySelector(
+      '[data-testid^="text-layer-"][data-testid$="-resize-3"]',
+    ) as SVGRectElement;
+    expect(handle).not.toBeNull();
+
+    fireEvent.pointerDown(handle, {
+      button: 0,
+      pointerId: 11,
+      clientX: 226,
+      clientY: 157,
+    });
+    fireEvent.pointerMove(editor, {
+      pointerId: 11,
+      clientX: 302,
+      clientY: 165,
+    });
+    fireEvent.pointerUp(editor, { pointerId: 11 });
+
+    await waitFor(() => {
+      const size = Number(
+        (screen.getByRole('spinbutton', { name: /Tamaño/i }) as HTMLInputElement)
+          .value,
+      );
+      expect(size).toBeGreaterThan(20);
+    });
+  });
+
+  it('rotates the selected text layer with the rotation handle', async () => {
+    const { container } = await renderApp();
+    await openStep('Textos');
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: /Añadir texto/i }));
+    openPositionFields();
+
+    const editor = container.querySelector('.card-editor-svg') as SVGSVGElement;
+    mockEditorRect(editor);
+    const handle = container.querySelector(
+      '[data-testid^="text-layer-"][data-testid$="-rotate"]',
+    ) as SVGCircleElement;
+    expect(handle).not.toBeNull();
+
+    fireEvent.pointerDown(handle, {
+      button: 0,
+      pointerId: 12,
+      ...editorPoint(35, 35),
+    });
+    fireEvent.pointerMove(editor, {
+      pointerId: 12,
+      ...editorPoint(25, 45),
+    });
+    fireEvent.pointerUp(editor, { pointerId: 12 });
+
+    await waitFor(() => {
+      const rotation = Number(
+        (
+          screen.getByRole('spinbutton', {
+            name: /Rotación/i,
+          }) as HTMLInputElement
+        ).value,
+      );
+      expect(rotation).toBeCloseTo(90, 0);
+    });
+  });
+
+  it('resizes and rotates a decorative image with its handles', async () => {
+    vi.mocked(readImageFile).mockResolvedValueOnce({
+      dataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+      mimeType: 'image/png',
+      widthPx: 100,
+      heightPx: 100,
+      fileName: 'figura.png',
+      sizeBytes: 10,
+    });
+    const { container } = await renderApp();
+    await openStep('Textos');
+    const inputs = container.querySelectorAll('input[type="file"]');
+    fireEvent.change(inputs[0], {
+      target: { files: [new File(['x'], 'figura.png', { type: 'image/png' })] },
+    });
+    await waitFor(() => {
+      expect(readImageFile).toHaveBeenCalled();
+    });
+    await waitFor(() => {
+      expect(screen.getByText('Imagen 1')).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/archivo inválido/i)).not.toBeInTheDocument();
+
+    const editor = container.querySelector('.card-editor-svg') as SVGSVGElement;
+    mockEditorRect(editor);
+    const resizeHandle = container.querySelector(
+      '[data-testid^="image-layer-"][data-testid$="-resize-3"]',
+    ) as SVGRectElement;
+    expect(resizeHandle).not.toBeNull();
+    fireEvent.pointerDown(resizeHandle, {
+      button: 0,
+      pointerId: 13,
+      ...editorPoint(35, 45),
+    });
+    fireEvent.pointerMove(editor, {
+      pointerId: 13,
+      ...editorPoint(55, 65),
+    });
+    fireEvent.pointerUp(editor, { pointerId: 13 });
+
+    await waitFor(() => {
+      const width = Number(
+        (screen.getByRole('spinbutton', { name: /Ancho/i }) as HTMLInputElement)
+          .value,
+      );
+      expect(width).toBeCloseTo(40, 0);
+    });
+
+    const details = screen.getByText('Posición y rotación').closest('details');
+    if (!details) throw new Error('No se encontró el desplegable de posición.');
+    details.open = true;
+    const rotateHandle = container.querySelector(
+      '[data-testid^="image-layer-"][data-testid$="-rotate"]',
+    ) as SVGCircleElement;
+    expect(rotateHandle).not.toBeNull();
+    fireEvent.pointerDown(rotateHandle, {
+      button: 0,
+      pointerId: 14,
+      ...editorPoint(35, 20.5),
+    });
+    fireEvent.pointerMove(editor, {
+      pointerId: 14,
+      ...editorPoint(45, 45),
+    });
+    fireEvent.pointerUp(editor, { pointerId: 14 });
+
+    await waitFor(() => {
+      const rotation = Number(
+        (
+          screen.getByRole('spinbutton', {
+            name: /Rotación/i,
+          }) as HTMLInputElement
+        ).value,
+      );
+      expect(rotation).toBeCloseTo(90, 0);
+    });
+  });
+
+  it('selects an element by clicking it on the card and opens its inspector', async () => {
+    vi.mocked(readImageFile).mockResolvedValueOnce({
+      dataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+      mimeType: 'image/png',
+      widthPx: 100,
+      heightPx: 100,
+      fileName: 'figura.png',
+      sizeBytes: 10,
+    });
+    const { container } = await renderApp();
+    await openStep('Textos');
+    const inputs = container.querySelectorAll('input[type="file"]');
+    fireEvent.change(inputs[0], {
+      target: { files: [new File(['x'], 'figura.png', { type: 'image/png' })] },
+    });
+    await waitFor(() => {
+      expect(screen.getByText('Imagen 1')).toBeInTheDocument();
+    });
+
+    const editor = container.querySelector('.card-editor-svg') as SVGSVGElement;
+    mockEditorRect(editor);
+    fireEvent.pointerDown(editor);
+    await waitFor(() => {
+      expect(
+        screen.getByText(/Selecciona el nombre, un texto o una imagen/i),
+      ).toBeInTheDocument();
+    });
+
+    await openStep('Fondo');
+    const hit = container.querySelector(
+      '[data-testid^="image-layer-handle-"]',
+    ) as SVGRectElement;
+    expect(hit).not.toBeNull();
+    fireEvent.pointerDown(hit, {
+      button: 0,
+      pointerId: 21,
+      clientX: 100,
+      clientY: 100,
+    });
+    fireEvent.pointerUp(editor, { pointerId: 21 });
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('spinbutton', { name: /Ancho/i }),
+      ).toBeInTheDocument();
+    });
+  });
+
+  it('flips a decorative image horizontally and vertically from the inspector', async () => {
+    vi.mocked(readImageFile).mockResolvedValueOnce({
+      dataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+      mimeType: 'image/png',
+      widthPx: 100,
+      heightPx: 100,
+      fileName: 'figura.png',
+      sizeBytes: 10,
+    });
+    const { container } = await renderApp();
+    await openStep('Textos');
+    const inputs = container.querySelectorAll('input[type="file"]');
+    fireEvent.change(inputs[0], {
+      target: { files: [new File(['x'], 'figura.png', { type: 'image/png' })] },
+    });
+    await waitFor(() => {
+      expect(screen.getByText('Imagen 1')).toBeInTheDocument();
+    });
+
+    const horizontal = screen.getByRole('button', { name: /Voltear H/i });
+    const vertical = screen.getByRole('button', { name: /Voltear V/i });
+    expect(horizontal).toHaveAttribute('aria-pressed', 'false');
+    expect(vertical).toHaveAttribute('aria-pressed', 'false');
+
+    fireEvent.click(horizontal);
+    await waitFor(() => {
+      expect(horizontal).toHaveAttribute('aria-pressed', 'true');
+    });
+    await waitFor(() => {
+      const transforms = Array.from(
+        container.querySelectorAll('.page-sheet .page-svg image'),
+      ).map((node) => node.getAttribute('transform') ?? '');
+      expect(transforms.some((value) => value.includes('scale(-1 1)'))).toBe(true);
+    });
+
+    fireEvent.click(vertical);
+    await waitFor(() => {
+      expect(vertical).toHaveAttribute('aria-pressed', 'true');
+    });
+    await waitFor(() => {
+      const transforms = Array.from(
+        container.querySelectorAll('.page-sheet .page-svg image'),
+      ).map((node) => node.getAttribute('transform') ?? '');
+      expect(transforms.some((value) => value.includes('scale(-1 -1)'))).toBe(true);
+    });
+
+    await waitFor(
+      () => {
+        const raw = window.localStorage.getItem(STORAGE_KEY);
+        expect(raw).toBeTruthy();
+        const saved = JSON.parse(raw!).config;
+        expect(saved.extraImages[0].flipX).toBe(true);
+        expect(saved.extraImages[0].flipY).toBe(true);
+      },
+      { timeout: 3000 },
+    );
+  });
+
+  it('drags an image layer outside the card so only part of it shows', async () => {
+    vi.mocked(readImageFile).mockResolvedValueOnce({
+      dataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+      mimeType: 'image/png',
+      widthPx: 100,
+      heightPx: 100,
+      fileName: 'figura.png',
+      sizeBytes: 10,
+    });
+    const { container } = await renderApp();
+    await openStep('Textos');
+    const inputs = container.querySelectorAll('input[type="file"]');
+    fireEvent.change(inputs[0], {
+      target: { files: [new File(['x'], 'figura.png', { type: 'image/png' })] },
+    });
+    await waitFor(() => {
+      expect(screen.getByText('Imagen 1')).toBeInTheDocument();
+    });
+
+    const editor = container.querySelector('.card-editor-svg') as SVGSVGElement;
+    mockEditorRect(editor);
+    const handle = container.querySelector(
+      '[data-testid^="image-layer-handle-"]',
+    ) as SVGRectElement;
+    fireEvent.pointerDown(handle, {
+      button: 0,
+      pointerId: 31,
+      ...editorPoint(25, 35),
+    });
+    fireEvent.pointerMove(editor, {
+      pointerId: 31,
+      ...editorPoint(0, 35),
+    });
+    fireEvent.pointerUp(editor, { pointerId: 31 });
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('spinbutton', { name: /Posición X/i }),
+      ).toHaveValue(-10);
+    });
+    const painted = container.querySelector(
+      '.page-sheet .page-svg image[transform], .page-sheet .page-svg image',
+    );
+    expect(painted).not.toBeNull();
+  });
+
+  it('changes the transparency of the selected element', async () => {
+    vi.mocked(readImageFile).mockResolvedValueOnce({
+      dataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+      mimeType: 'image/png',
+      widthPx: 100,
+      heightPx: 100,
+      fileName: 'figura.png',
+      sizeBytes: 10,
+    });
+    const { container } = await renderApp();
+    await openStep('Textos');
+    const inputs = container.querySelectorAll('input[type="file"]');
+    fireEvent.change(inputs[0], {
+      target: { files: [new File(['x'], 'figura.png', { type: 'image/png' })] },
+    });
+    await waitFor(() => {
+      expect(screen.getByText('Imagen 1')).toBeInTheDocument();
+    });
+
+    const opacity = screen.getByRole('spinbutton', {
+      name: /Transparencia/i,
+    }) as HTMLInputElement;
+    expect(opacity).toHaveValue(100);
+    fireEvent.change(opacity, { target: { value: '40' } });
+
+    await waitFor(() => {
+      const images = Array.from(
+        container.querySelectorAll('.page-sheet .page-svg image'),
+      );
+      expect(images.some((node) => node.getAttribute('opacity') === '0.4')).toBe(
+        true,
+      );
+    });
+  });
+
+  it('enlarges an image layer beyond the card size', async () => {
+    vi.mocked(readImageFile).mockResolvedValueOnce({
+      dataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+      mimeType: 'image/png',
+      widthPx: 100,
+      heightPx: 100,
+      fileName: 'figura.png',
+      sizeBytes: 10,
+    });
+    const { container } = await renderApp();
+    await openStep('Textos');
+    const inputs = container.querySelectorAll('input[type="file"]');
+    fireEvent.change(inputs[0], {
+      target: { files: [new File(['x'], 'figura.png', { type: 'image/png' })] },
+    });
+    await waitFor(() => {
+      expect(screen.getByText('Imagen 1')).toBeInTheDocument();
+    });
+
+    const editor = container.querySelector('.card-editor-svg') as SVGSVGElement;
+    mockEditorRect(editor);
+    const handle = container.querySelector(
+      '[data-testid^="image-layer-"][data-testid$="-resize-3"]',
+    ) as SVGRectElement;
+    fireEvent.pointerDown(handle, {
+      button: 0,
+      pointerId: 41,
+      ...editorPoint(35, 45),
+    });
+    // Drag far past the card edge: the layer must keep growing.
+    fireEvent.pointerMove(editor, {
+      pointerId: 41,
+      ...editorPoint(120, 130),
+    });
+    fireEvent.pointerUp(editor, { pointerId: 41 });
+
+    await waitFor(() => {
+      const width = Number(
+        (screen.getByRole('spinbutton', { name: /Ancho/i }) as HTMLInputElement)
+          .value,
+      );
+      expect(width).toBeGreaterThan(50);
+    });
+  });
+
+  it('deselects the element when clicking outside it', async () => {
+    const { container } = await renderApp();
+    await openStep('Textos');
+    const editor = container.querySelector('.card-editor-svg') as SVGSVGElement;
+    fireEvent.pointerDown(editor);
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(/Selecciona el nombre, un texto o una imagen/i),
+      ).toBeInTheDocument();
+    });
+  });
+
+  it('switches the card background to a solid colour and keeps export enabled', async () => {
+    const { container } = await renderApp();
+    await openStep('Fondo');
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Color sólido' }));
+    fireEvent.change(
+      screen.getByRole('textbox', { name: /Color de fondo hexadecimal/i }),
+      { target: { value: '#00ff00' } },
+    );
+
+    expect(
+      screen.queryByText(/Selecciona una imagen de fondo/i),
+    ).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Resumen del documento')).toHaveTextContent(
+      'Listo para exportar',
+    );
+
+    await waitFor(() => {
+      const fills = Array.from(
+        container.querySelectorAll('.page-sheet .page-svg rect'),
+      ).map((node) => node.getAttribute('fill'));
+      expect(fills).toContain('#00ff00');
+    });
+  });
+
+  it('persists added layers after a reload', async () => {
+    const first = await renderApp();
+    await openStep('Textos');
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: /Añadir texto/i }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Contenido' }), {
+      target: { value: 'Hola' },
+    });
+
+    await waitFor(
+      () => {
+        const raw = window.localStorage.getItem(STORAGE_KEY);
+        expect(raw).toBeTruthy();
+        const saved = JSON.parse(raw!).config;
+        expect(saved.extraTexts).toHaveLength(1);
+        expect(saved.extraTexts[0].text).toBe('Hola');
+      },
+      { timeout: 3000 },
+    );
+
+    first.unmount();
+    await renderApp();
+    await openStep('Textos');
+    expect(
+      screen.getByRole('list', { name: 'Elementos de la tarjeta' }),
+    ).toHaveTextContent('Hola');
   });
 
   it('warns that the image is missing and blocks export', async () => {

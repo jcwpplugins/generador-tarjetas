@@ -156,6 +156,7 @@ function sanitizeTemplate(raw: unknown, card: CardSize): TextTemplate {
     autoFit: false,
     minFontSizePt: base.minFontSizePt,
     allowOverflow: false,
+    opacity: clampNumber(raw.opacity, base.opacity, 0, 1),
   };
 }
 
@@ -187,6 +188,7 @@ function sanitizeTextLayer(raw: unknown): TextLayer | null {
     rotationDeg: clampNumber(raw.rotationDeg, 0, -360, 360),
     xMm: clampNumber(raw.xMm, 0, -1000, 1000),
     yMm: clampNumber(raw.yMm, 0, -1000, 1000),
+    opacity: clampNumber(raw.opacity, 1, 0, 1),
   };
 }
 
@@ -208,6 +210,10 @@ function sanitizeImageLayer(raw: unknown): ImageLayer | null {
     yMm: clampNumber(raw.yMm, 0, -1000, 1000),
     widthMm: clampNumber(raw.widthMm, 0, 0, 1000),
     heightMm: clampNumber(raw.heightMm, 0, 0, 1000),
+    rotationDeg: clampNumber(raw.rotationDeg, 0, -360, 360),
+    flipX: raw.flipX === true,
+    flipY: raw.flipY === true,
+    opacity: clampNumber(raw.opacity, 1, 0, 1),
   };
 }
 

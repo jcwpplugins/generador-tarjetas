@@ -123,14 +123,58 @@ porque pdf-lib corrompe el PDF con varias familias al incrustarla completa o por
 subconjunto. Las licencias están en `public/fonts/google/OFL.txt`
 (SIL OFL 1.1; Luckiest Guy es Apache 2.0).
 
-## ADR-007 · Sin persistencia ni backend
+## ADR-007 · Persistencia local, sin backend
 
-**Decisión.** El estado vive en memoria. Al recargar se vuelve al ejemplo.
+**Decisión.** El estado vive en memoria y se persiste en el navegador:
+`localStorage` guarda la configuración completa (incluidas las capas) e IndexedDB
+guarda la imagen de fondo. No hay backend, cuentas ni base de datos.
 
-**Motivos.** El requisito excluye base de datos, autenticación y servicios
-innecesarios. La exportación es totalmente local en el navegador. Persistir en
-`localStorage` se deja como trabajo futuro para no introducir estados obsoletos o
-datos personales sin necesidad.
+**Motivos.** El requisito excluye servicios externos y la exportación es local. La
+persistencia evita perder el trabajo al recargar sin introducir un servidor. Todo lo
+leído se sanea campo por campo para que una copia antigua o corrupta no rompa el
+editor; la imagen va a IndexedDB para no chocar con el límite de ~5 MB de
+`localStorage`.
+
+## ADR-009 · Capas heredadas y fondo por color
+
+**Decisión.** El diseño de la tarjeta se compone de tres piezas heredadas por todas
+las tarjetas: `extraTexts` (textos estáticos), `extraImages` (imágenes decorativas) y
+`cardBackground` (imagen o color sólido). El nombre por tarjeta sigue siendo el único
+texto variable.
+
+**Geometría.** Las capas usan milímetros desde la esquina superior izquierda de la
+tarjeta. En una capa de texto, `xMm`/`yMm` son el inicio de la línea base y la
+rotación se aplica alrededor de ese punto; en una capa de imagen, `xMm`/`yMm` son la
+esquina superior izquierda, `widthMm`/`heightMm` su caja y la rotación se aplica
+alrededor de su centro. La vista previa SVG y el PDF convierten esas coordenadas en
+el mismo punto, y ambas recortan las capas al borde de la tarjeta.
+
+**Recorte y transparencia.** Una capa de imagen puede sobresalir de la tarjeta y
+medir más que ella: `clampImageLayer` solo exige 3 mm visibles y el redimensionado
+admite hasta 1000 mm. El lienzo del editor mide exactamente la tarjeta, sin margen ni
+marco visibles; el arrastre fuera funciona por captura de puntero y los tiradores
+exteriores se dibujan con `overflow: visible`.
+El recorte lo hace el `clipPath` de la vista previa y el `clip` del PDF. La
+transparencia es un `opacity` de 0 a 1 por elemento, aplicado con el atributo SVG
+`opacity` y la opción `opacity` de `drawSvgPath`/`drawImage`.
+
+**Rotación y volteo de imágenes.** `drawImage` de pdf-lib no acepta `xScale`/
+`yScale` y siempre transforma alrededor del ancla que recibe, así que el volteo se
+consigue con ancho o alto negativos y `imageTransformAnchor` desplaza el ancla para
+que rotación y espejo ocurran alrededor del centro de la caja. La vista previa usa
+`translate → rotate → scale` sobre el mismo centro. El resultado está cubierto por
+una prueba que renderiza una imagen bicolor y comprueba que las mitades se
+intercambian sin mover la caja.
+
+**Orden de dibujo.** Fondo → imágenes decorativas → nombre → textos extra. Así el
+nombre queda sobre las imágenes y los textos decorativos quedan encima de todo.
+
+**Exportación.** Cada imagen decorativa se incrusta una sola vez y se reutiliza en
+todas las tarjetas. Cada familia de texto extra se dibuja como contornos de su TTF
+real, igual que el nombre. En modo color sólido no se exige imagen de fondo.
+
+**Motivos.** Permite un diseño más rico sin romper la herencia ni duplicar recursos
+en el PDF, y mantiene la paridad exacta entre vista previa y archivo exportado.
 
 ## ADR-008 · Estrategia de pruebas
 
@@ -225,6 +269,22 @@ no garantiza geometría física. La combinación cubre el recorrido completo.
 - **Comprobado:** `npx tsc --noEmit` sin errores, 95 pruebas en verde y build
   correcto. La comprobación visual en el navegador quedó pendiente por falta de
   permiso de acceso al navegador.
+
+## Revisión 9 · Capas, fondo por color y flujo guiado
+
+- **Hallazgo:** el rediseño pedía que un usuario nuevo entendiera la app en segundos
+  y poder añadir textos e imágenes decorativas heredados por todas las tarjetas.
+- **Resolución:** modelo de dominio con `TextLayer`, `ImageLayer` y `CardBackground`
+  (T9.1); render de capas y fondo por color en la vista previa SVG y el PDF (T9.2);
+  editor con lista de elementos, selección e inspector contextual, arrastre y
+  teclado de la capa seleccionada (T9.3); panel lateral en pasos Fondo → Tamaño y
+  hoja → Textos → Exportar con lo avanzado en un desplegable (T9.4); tiradores de
+  tamaño en las esquinas y de rotación sobre el elemento seleccionado, también para
+  imágenes (T9.6), con volteo H/V y rotación continua; recorte por desbordamiento y
+  transparencia por elemento (T9.7).
+- **Comprobado:** `npx tsc --noEmit` sin errores, **129 pruebas en 10 archivos** en
+  verde y `npm run build` limpio. La revisión visual en navegador queda pendiente de
+  la aprobación del usuario, y no se ha hecho `git push`.
 
 ## Riesgos y mitigaciones
 

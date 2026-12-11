@@ -15,6 +15,11 @@ misma geometría física en milímetros.
   dimensiones originales. Se puede sustituir sin perder nombres ni tipografía.
 - **Ajuste de imagen** `Cubrir` (cover, recorta) o `Contener` (contain, deja aire).
   La imagen se incrusta en el PDF; no se usan capturas de pantalla.
+- **Fondo por color sólido** además de la imagen: en modo color no se exige subir
+  una imagen para exportar.
+- **Capas heredadas**: varios textos estáticos e imágenes decorativas que se repiten
+  en todas las tarjetas, con posición y tamaño en milímetros. El nombre por tarjeta
+  sigue siendo el único texto variable.
 - **Tamaño de tarjeta** en milímetros, con presets y validación. Al cambiarlo se
   recalculan cuadrícula, paginación y posición del texto.
 - **Lista de nombres** uno por línea: recorta espacios, ignora líneas vacías,
@@ -22,14 +27,21 @@ misma geometría física en milímetros.
   HTML/JavaScript.
 - **Configuración de impresión**: A4 vertical/horizontal, margen, separaciones X/Y,
   centrado de la cuadrícula y líneas de corte opcionales.
-- **Editor visual de la tarjeta modelo**: familia, tamaño, color, negrita, cursiva y
-  rotación. El nombre se arrastra con el ratón o se ajusta con las flechas; las
-  coordenadas X/Y se editan en un desplegable **Posición y rotación**.
+- **Editor visual de la tarjeta modelo**: selecciona el nombre, un texto o una
+  imagen y edita solo sus opciones (familia, tamaño, color, negrita, cursiva,
+  rotación y X/Y). El elemento seleccionado se arrastra con el ratón, se
+  redimensiona con las cuatro esquinas y se rota con el tirador circular; las
+  flechas ajustan la posición y un clic fuera lo deselecciona. Las imágenes además
+  se pueden voltear en horizontal y en vertical, salir de la tarjeta para recortar
+  la zona visible y ajustar su transparencia.
 - **16 familias de Google Fonts** con selector visual: cada opción se muestra con su
   propia tipografía. Negrita y cursiva solo se habilitan cuando la familia publica
   ese corte real, de modo que la vista previa y el PDF nunca difieren.
-- **Herencia total**: todas las tarjetas comparten un único `TextTemplate`; solo
-  cambia el texto del nombre.
+- **Herencia total**: todas las tarjetas comparten un único `TextTemplate`, las
+  mismas capas y el mismo fondo; solo cambia el texto del nombre.
+- **Flujo guiado por pasos**: Fondo → Tamaño y hoja → Textos → Exportar, con
+  navegación Anterior/Siguiente y estado visual del paso actual. Lo avanzado
+  (márgenes, separación, cortes) vive en un desplegable **Avanzado**.
 - **Vista previa A4 real** en SVG con navegación de páginas, miniaturas, zoom,
   guías de margen/cartulina y proporciones físicas.
 - **PDF vectorial** con páginas A4 exactas, el nombre dibujado como contornos del
@@ -71,18 +83,17 @@ El resultado queda en `dist/`.
 
 ## Uso rápido
 
-1. Revisa o sustituye la **imagen de fondo** en el panel izquierdo.
-2. Ajusta **Tamaño de la tarjeta** (por defecto `50 × 70 mm`).
-3. Escribe los nombres en **Lista de nombres**, uno por línea.
-4. Configura **Impresión**: orientación, margen, separaciones, centrado y cortes.
-5. En **Tipografía y posición**, edita el nombre de muestra: fuente, color y tamaño.
-   Haz clic y arrastra el nombre, o abre **Posición y rotación** para escribir X/Y.
-6. Usa la **Vista previa** para revisar páginas, zoom y miniaturas.
-7. Pulsa **Exportar PDF**. El archivo se descarga con un nombre basado en la imagen,
-   por ejemplo `tarjetas_diseno-ejemplo.pdf`.
+1. En **Fondo**, elige imagen o color sólido y ajusta la imagen si la usas.
+2. En **Tamaño y hoja**, define las medidas de la tarjeta y la distribución A4.
+3. En **Textos**, selecciona el nombre o añade textos e imágenes decorativas; el
+   inspector muestra solo las opciones del elemento seleccionado.
+4. Escribe los nombres en **Lista de nombres**, uno por línea.
+5. En **Exportar**, revisa los avisos y pulsa **Exportar PDF**. El archivo se
+   descarga con un nombre basado en la imagen, por ejemplo
+   `tarjetas_diseno-ejemplo.pdf`.
 
-El botón **Restablecer estilo y posición** devuelve el texto al centro de la
-tarjeta con los valores tipográficos por defecto, sin tocar nombres ni imagen.
+El botón **Restablecer estilo y posición** devuelve el nombre al centro de la
+tarjeta con los valores tipográficos por defecto, sin tocar nombres, capas ni fondo.
 
 ## Tipografías
 
@@ -143,15 +154,22 @@ La suite usa Vitest + Testing Library + `pdfjs-dist`:
   fallback de negrita/cursiva).
 - `tests/document.test.ts`: preparación del documento, herencia de plantilla,
   validaciones, duplicados y cambios de orientación.
+- `tests/layers.test.ts`: defaults de capas, migración de configuraciones antiguas,
+  saneado campo a campo, herencia por tarjeta y modos de fondo imagen/color.
 - `tests/pdf/pdf.test.ts`: 3 páginas A4 exactas, orden de nombres, posición/tamaño
-  del texto vectorial, color renderizado, imagen, autoajuste, cortes, rechazo de
-  documentos inválidos y presencia de todos los TTF del catálogo.
+  del texto vectorial, color renderizado, imagen, capas de texto e imagen, fondo por
+  color, autoajuste, cortes, rechazo de documentos inválidos y presencia de todos los
+  TTF del catálogo.
 - `tests/pdf/fonts-render.test.ts`: renderiza un PDF con cada una de las 16 familias
   y comprueba que el texto vectorial pinta píxeles del color configurado.
 - `tests/ui/App.test.tsx`: resumen inicial, 4 tarjetas/página, cambio de nombres,
   errores, orientación, estilos en vivo, selector de fuentes con vista previa por
-  familia, estilos no disponibles deshabilitados, arrastre/teclado y bloqueo de
-  exportación.
+  familia, estilos no disponibles deshabilitados, arrastre/teclado, tiradores de
+  tamaño y rotación de texto e imagen, volteo H/V de imagen, recorte por
+  desbordamiento, transparencia, alta/baja de capas, fondo por color, persistencia
+  de capas y bloqueo de exportación.
+
+La suite completa suma **128 pruebas en 10 archivos**.
 
 También se incluye una verificación offline del PDF de ejemplo:
 
@@ -177,7 +195,7 @@ visualmente el resultado con `@napi-rs/canvas` y `pdfjs-dist`.
 
 ```
 src/
-  domain/       # nombres, geometría, layout, tipografía, validación y tipos
+  domain/       # nombres, geometría, layout, tipografía, capas, validación y tipos
   fonts/        # carga/caché de fuentes y métricas reales con fontkit
   components/   # Sidebar, editor de tarjeta, vista previa SVG y UI reutilizable
   hooks/        # métricas de la fuente activa
@@ -210,8 +228,9 @@ Otras decisiones:
 - Las coordenadas del texto se guardan en mm desde la esquina superior izquierda de
   la tarjeta; la conversión al sistema PDF (origen inferior izquierdo) se hace en un
   único punto.
-- El estado vive en memoria: al recargar se vuelve al ejemplo. No se persisten datos
-  en el navegador ni en un servidor.
+- El estado vive en memoria y se persiste en el navegador: `localStorage` guarda la
+  configuración y las capas, e IndexedDB la imagen de fondo. No hay servidor ni
+  cuentas.
 - Solo se admiten cortes reales de cada familia: si una fuente no tiene negrita o
   cursiva, el estilo se deshabilita en lugar de sintetizarse, para que la vista
   previa y el PDF coincidan exactamente.
@@ -237,8 +256,12 @@ Otras decisiones:
 
 - Una tarjeta debe caber físicamente en el área imprimible; si no, se muestra un
   error claro y no se genera un PDF incompleto.
-- El texto es de una sola línea por tarjeta. Los nombres muy largos se avisan y se
-  recortan visualmente al borde; no hay autoajuste.
+- El nombre y cada capa de texto son de una sola línea. Los nombres muy largos se
+  avisan y se recortan visualmente al borde; no hay autoajuste.
+- Las capas se heredan: no se pueden personalizar por tarjeta. Su coordenada Y es la
+  línea base del texto y la rotación se aplica alrededor de ese punto, igual en la
+  vista previa y en el PDF. En las imágenes, la rotación se aplica alrededor del
+  centro de su caja y el volteo H/V no mueve la caja.
 - La rotación se aplica alrededor del origen del texto (izquierda/línea base), igual
   en la vista previa y en el PDF.
 - No hay guardado de proyectos ni historial de exportaciones.

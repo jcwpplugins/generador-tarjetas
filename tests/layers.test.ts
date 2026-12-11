@@ -67,6 +67,7 @@ function textLayer(overrides: Partial<TextLayer> = {}): TextLayer {
     rotationDeg: 0,
     xMm: 10,
     yMm: 10,
+    opacity: 1,
     ...overrides,
   };
 }
@@ -80,6 +81,10 @@ function imageLayer(overrides: Partial<ImageLayer> = {}): ImageLayer {
     yMm: 2,
     widthMm: 10,
     heightMm: 10,
+    rotationDeg: 0,
+    flipX: false,
+    flipY: false,
+    opacity: 1,
     ...overrides,
   };
 }
@@ -201,6 +206,7 @@ describe('persistence · migration and sanitisation of layers', () => {
       rotationDeg: 360,
       xMm: 0,
       yMm: 0,
+      opacity: 1,
     });
 
     // The invalid data URL and the invalid mime type are dropped; the valid

@@ -6,6 +6,7 @@ import { createCanvas } from '@napi-rs/canvas';
 import { PDFDict, PDFDocument, PDFName } from 'pdf-lib';
 import { createDefaultConfig } from '../../src/domain/defaults';
 import { prepareDocument } from '../../src/domain/document';
+import { fontKey } from '../../src/domain/layers';
 import { FONT_CATALOG, fontAssetPath } from '../../src/domain/typography';
 import { metricsFromBytes } from '../../src/fonts/metrics';
 import { createCardPdf } from '../../src/pdf/createPdf';
@@ -52,6 +53,85 @@ async function buildPdf(config: AppConfig) {
     fontBytes,
   });
   return { prepared, bytes };
+}
+
+/** Builds a PDF honouring the card background mode and the extra layers. */
+async function buildPdfWithLayers(config: AppConfig) {
+  const prepared = prepareDocument(config, { metrics });
+  const layerFonts: Record<string, Uint8Array> = {};
+  for (const layer of config.extraTexts) {
+    layerFonts[fontKey(layer.fontFamily, layer.bold, layer.italic)] = fontBytes;
+  }
+  const layerImages = config.extraImages.map((layer) => ({
+    bytes: dataUrlBytes(layer.dataUrl),
+    mimeType: layer.mimeType,
+  }));
+  const bytes = await createCardPdf({
+    document: prepared,
+    image:
+      config.cardBackground.kind === 'image'
+        ? { bytes: imageBytes, mimeType: 'image/png' }
+        : null,
+    fontBytes,
+    layerFonts,
+    layerImages,
+  });
+  return { prepared, bytes };
+}
+
+function dataUrlBytes(dataUrl: string): Uint8Array {
+  return new Uint8Array(Buffer.from(dataUrl.split(',')[1], 'base64'));
+}
+
+/** Solid-colour PNG used to check decorative image placement. */
+function solidPng(hex: string, size = 16): Uint8Array {
+  const canvas = createCanvas(size, size);
+  const context = canvas.getContext('2d');
+  context.fillStyle = hex;
+  context.fillRect(0, 0, size, size);
+  return new Uint8Array(canvas.toBuffer('image/png'));
+}
+
+/** Left half magenta, right half cyan: reveals horizontal mirrors. */
+function twoTonePng(size = 32): Uint8Array {
+  const canvas = createCanvas(size, size);
+  const context = canvas.getContext('2d');
+  context.fillStyle = '#ff00ff';
+  context.fillRect(0, 0, size / 2, size);
+  context.fillStyle = '#00ffff';
+  context.fillRect(size / 2, 0, size / 2, size);
+  return new Uint8Array(canvas.toBuffer('image/png'));
+}
+
+/** Top half magenta, bottom half cyan: reveals vertical mirrors. */
+function twoToneVerticalPng(size = 32): Uint8Array {
+  const canvas = createCanvas(size, size);
+  const context = canvas.getContext('2d');
+  context.fillStyle = '#ff00ff';
+  context.fillRect(0, 0, size, size / 2);
+  context.fillStyle = '#00ffff';
+  context.fillRect(0, size / 2, size, size / 2);
+  return new Uint8Array(canvas.toBuffer('image/png'));
+}
+
+function pixelAt(pixels: Pixels, xMm: number, yMm: number): [number, number, number] {
+  const pxPerMm = pixels.scale * MM_TO_PT;
+  const x = Math.floor(xMm * pxPerMm);
+  const y = Math.floor(yMm * pxPerMm);
+  const index = (y * pixels.width + x) * 4;
+  return [pixels.data[index], pixels.data[index + 1], pixels.data[index + 2]];
+}
+
+function expectMagenta(rgb: [number, number, number]) {
+  expect(rgb[0]).toBeGreaterThan(200);
+  expect(rgb[1]).toBeLessThan(60);
+  expect(rgb[2]).toBeGreaterThan(200);
+}
+
+function expectCyan(rgb: [number, number, number]) {
+  expect(rgb[0]).toBeLessThan(60);
+  expect(rgb[1]).toBeGreaterThan(200);
+  expect(rgb[2]).toBeGreaterThan(200);
 }
 
 async function openPdf(bytes: Uint8Array) {
@@ -344,6 +424,312 @@ describe('PDF export', () => {
         fontBytes,
       }),
     ).rejects.toThrow(/imagen de fondo/i);
+  });
+
+  it('draws inherited text and image layers in every card at their millimetres', async () => {
+    const magentaPng = solidPng('#ff00ff');
+    const config = makeConfig((current) => {
+      magenta(current);
+      current.card = { widthMm: 60, heightMm: 60 };
+      current.namesText = 'Ana';
+      current.template.fontSizePt = 10;
+      current.template.xMm = 30;
+      current.template.yMm = 50;
+      current.extraTexts = [
+        {
+          id: 'text-1',
+          text: 'Hola',
+          fontFamily: 'inter',
+          fontSizePt: 14,
+          color: '#ff00ff',
+          bold: false,
+          italic: false,
+          rotationDeg: 0,
+          xMm: 5,
+          yMm: 12,
+          opacity: 1,
+        },
+      ];
+      current.extraImages = [
+        {
+          id: 'image-1',
+          dataUrl: `data:image/png;base64,${Buffer.from(magentaPng).toString('base64')}`,
+          mimeType: 'image/png',
+          xMm: 30,
+          yMm: 30,
+          widthMm: 10,
+          heightMm: 10,
+          rotationDeg: 0,
+          flipX: false,
+          flipY: false,
+          opacity: 1,
+        },
+      ];
+    });
+    const { prepared, bytes } = await buildPdfWithLayers(config);
+    expect(prepared.canExport).toBe(true);
+    expect(prepared.pages[0][0].extraTexts).toHaveLength(1);
+    expect(prepared.pages[0][0].extraImages).toHaveLength(1);
+
+    const pdf = await openPdf(bytes);
+    const pixels = await renderPage(pdf, 1, 6);
+    const card = prepared.pages[0][0];
+
+    const textBox = inkBox(pixels, {
+      x: card.rect.x,
+      y: card.rect.y,
+      width: card.rect.width,
+      height: 25,
+    });
+    expect(textBox).not.toBeNull();
+    expect(textBox!.leftMm).toBeGreaterThanOrEqual(card.rect.x + 5 - 0.6);
+    expect(textBox!.topMm).toBeGreaterThan(card.rect.y + 7);
+    expect(textBox!.topMm).toBeLessThan(card.rect.y + 12);
+    expect(textBox!.bottomMm).toBeGreaterThan(card.rect.y + 12 - 0.6);
+
+    const imageBox = inkBox(pixels, {
+      x: card.rect.x + 30,
+      y: card.rect.y + 30,
+      width: 10,
+      height: 10,
+    });
+    expect(imageBox).not.toBeNull();
+    expect(imageBox!.leftMm).toBeCloseTo(card.rect.x + 30, 0);
+    expect(imageBox!.rightMm).toBeCloseTo(card.rect.x + 40, 0);
+    expect(imageBox!.topMm).toBeCloseTo(card.rect.y + 30, 0);
+    expect(imageBox!.bottomMm).toBeCloseTo(card.rect.y + 40, 0);
+  });
+
+  it('rotates a decorative image around its centre', async () => {
+    const magentaPng = solidPng('#ff00ff');
+    const config = makeConfig((current) => {
+      magenta(current);
+      current.card = { widthMm: 60, heightMm: 60 };
+      current.namesText = 'Ana';
+      current.template.fontSizePt = 8;
+      current.template.xMm = 30;
+      current.template.yMm = 55;
+      current.extraImages = [
+        {
+          id: 'image-1',
+          dataUrl: `data:image/png;base64,${Buffer.from(magentaPng).toString('base64')}`,
+          mimeType: 'image/png',
+          xMm: 30,
+          yMm: 30,
+          widthMm: 10,
+          heightMm: 10,
+          rotationDeg: 45,
+          flipX: false,
+          flipY: false,
+          opacity: 1,
+        },
+      ];
+    });
+    const { prepared, bytes } = await buildPdfWithLayers(config);
+    const pdf = await openPdf(bytes);
+    const pixels = await renderPage(pdf, 1, 6);
+    const card = prepared.pages[0][0];
+
+    const box = inkBox(pixels, {
+      x: card.rect.x + 25,
+      y: card.rect.y + 25,
+      width: 20,
+      height: 20,
+    });
+    expect(box).not.toBeNull();
+    const halfDiagonal = (10 * Math.SQRT2) / 2;
+    expect(box!.leftMm).toBeCloseTo(card.rect.x + 35 - halfDiagonal, 0);
+    expect(box!.rightMm).toBeCloseTo(card.rect.x + 35 + halfDiagonal, 0);
+    expect(box!.topMm).toBeCloseTo(card.rect.y + 35 - halfDiagonal, 0);
+    expect(box!.bottomMm).toBeCloseTo(card.rect.y + 35 + halfDiagonal, 0);
+  });
+
+  it('mirrors a decorative image horizontally and vertically', async () => {
+    const horizontal = twoTonePng();
+    const vertical = twoToneVerticalPng();
+
+    function configFor(flipX: boolean, flipY: boolean, dataUrl: string): AppConfig {
+      return makeConfig((current) => {
+        current.card = { widthMm: 60, heightMm: 60 };
+        current.namesText = 'Ana';
+        current.template.fontSizePt = 6;
+        current.template.xMm = 30;
+        current.template.yMm = 58;
+        current.extraImages = [
+          {
+            id: 'image-1',
+            dataUrl,
+            mimeType: 'image/png',
+            xMm: 20,
+            yMm: 20,
+            widthMm: 20,
+            heightMm: 20,
+            rotationDeg: 0,
+            flipX,
+            flipY,
+            opacity: 1,
+          },
+        ];
+      });
+    }
+
+    // Horizontal mirror: the magenta half moves from left to right.
+    const plain = await buildPdfWithLayers(
+      configFor(false, false, `data:image/png;base64,${Buffer.from(horizontal).toString('base64')}`),
+    );
+    const plainPixels = await renderPage(await openPdf(plain.bytes), 1, 6);
+    const card = plain.prepared.pages[0][0];
+    expectMagenta(pixelAt(plainPixels, card.rect.x + 25, card.rect.y + 30));
+    expectCyan(pixelAt(plainPixels, card.rect.x + 35, card.rect.y + 30));
+
+    const flipped = await buildPdfWithLayers(
+      configFor(true, false, `data:image/png;base64,${Buffer.from(horizontal).toString('base64')}`),
+    );
+    const flippedPixels = await renderPage(await openPdf(flipped.bytes), 1, 6);
+    expectCyan(pixelAt(flippedPixels, card.rect.x + 25, card.rect.y + 30));
+    expectMagenta(pixelAt(flippedPixels, card.rect.x + 35, card.rect.y + 30));
+
+    // The box itself must not move when mirroring: the magenta half simply
+    // swaps sides, so its ink now spans the right half of the same box.
+    const box = inkBox(flippedPixels, {
+      x: card.rect.x + 18,
+      y: card.rect.y + 18,
+      width: 24,
+      height: 24,
+    });
+    expect(box).not.toBeNull();
+    expect(box!.leftMm).toBeCloseTo(card.rect.x + 30, 0);
+    expect(box!.rightMm).toBeCloseTo(card.rect.x + 40, 0);
+
+    // Vertical mirror: the magenta half moves from top to bottom.
+    const upright = await buildPdfWithLayers(
+      configFor(false, false, `data:image/png;base64,${Buffer.from(vertical).toString('base64')}`),
+    );
+    const uprightPixels = await renderPage(await openPdf(upright.bytes), 1, 6);
+    expectMagenta(pixelAt(uprightPixels, card.rect.x + 30, card.rect.y + 25));
+    expectCyan(pixelAt(uprightPixels, card.rect.x + 30, card.rect.y + 35));
+
+    const upsideDown = await buildPdfWithLayers(
+      configFor(false, true, `data:image/png;base64,${Buffer.from(vertical).toString('base64')}`),
+    );
+    const upsideDownPixels = await renderPage(await openPdf(upsideDown.bytes), 1, 6);
+    expectCyan(pixelAt(upsideDownPixels, card.rect.x + 30, card.rect.y + 25));
+    expectMagenta(pixelAt(upsideDownPixels, card.rect.x + 30, card.rect.y + 35));
+  });
+
+  it('clips an image layer that hangs outside the card', async () => {
+    const magentaPng = solidPng('#ff00ff');
+    const config = makeConfig((current) => {
+      current.image = null;
+      current.cardBackground = { kind: 'color', colorHex: '#ffffff' };
+      current.card = { widthMm: 60, heightMm: 60 };
+      current.namesText = 'Ana';
+      current.template.fontSizePt = 6;
+      current.template.xMm = 30;
+      current.template.yMm = 58;
+      current.extraImages = [
+        {
+          id: 'image-1',
+          dataUrl: `data:image/png;base64,${Buffer.from(magentaPng).toString('base64')}`,
+          mimeType: 'image/png',
+          xMm: -15,
+          yMm: 20,
+          widthMm: 20,
+          heightMm: 20,
+          rotationDeg: 0,
+          flipX: false,
+          flipY: false,
+          opacity: 1,
+        },
+      ];
+    });
+    const { prepared, bytes } = await buildPdfWithLayers(config);
+    expect(prepared.canExport).toBe(true);
+    const pixels = await renderPage(await openPdf(bytes), 1, 6);
+    const card = prepared.pages[0][0];
+
+    // Only the 5 mm that overlap the card are painted.
+    expectMagenta(pixelAt(pixels, card.rect.x + 2.5, card.rect.y + 30));
+    const outside = pixelAt(pixels, card.rect.x + 8, card.rect.y + 30);
+    expect(outside[0]).toBeGreaterThan(240);
+    expect(outside[1]).toBeGreaterThan(240);
+    expect(outside[2]).toBeGreaterThan(240);
+  });
+
+  it('applies the opacity of an image layer', async () => {
+    const magentaPng = solidPng('#ff00ff');
+    const config = makeConfig((current) => {
+      current.image = null;
+      current.cardBackground = { kind: 'color', colorHex: '#ffffff' };
+      current.card = { widthMm: 60, heightMm: 60 };
+      current.namesText = 'Ana';
+      current.template.fontSizePt = 6;
+      current.template.xMm = 30;
+      current.template.yMm = 58;
+      current.extraImages = [
+        {
+          id: 'image-1',
+          dataUrl: `data:image/png;base64,${Buffer.from(magentaPng).toString('base64')}`,
+          mimeType: 'image/png',
+          xMm: 20,
+          yMm: 20,
+          widthMm: 20,
+          heightMm: 20,
+          rotationDeg: 0,
+          flipX: false,
+          flipY: false,
+          opacity: 0.5,
+        },
+      ];
+    });
+    const { prepared, bytes } = await buildPdfWithLayers(config);
+    const pixels = await renderPage(await openPdf(bytes), 1, 6);
+    const card = prepared.pages[0][0];
+
+    // Magenta at 50 % over white blends to roughly (255, 128, 255).
+    const blended = pixelAt(pixels, card.rect.x + 30, card.rect.y + 30);
+    expect(blended[0]).toBeGreaterThan(240);
+    expect(blended[1]).toBeGreaterThan(100);
+    expect(blended[1]).toBeLessThan(160);
+    expect(blended[2]).toBeGreaterThan(240);
+  });
+
+  it('paints a solid card background without requiring an image', async () => {
+    const config = createDefaultConfig();
+    config.image = null;
+    config.cardBackground = { kind: 'color', colorHex: '#00ff00' };
+    config.namesText = 'Ana';
+    config.card = { widthMm: 60, heightMm: 60 };
+    config.template.color = '#ff00ff';
+    config.template.fontSizePt = 20;
+    config.template.xMm = 30;
+    config.template.yMm = 40;
+
+    const prepared = prepareDocument(config, { metrics });
+    expect(prepared.canExport).toBe(true);
+    const bytes = await createCardPdf({
+      document: prepared,
+      image: null,
+      fontBytes,
+    });
+
+    const pdf = await openPdf(bytes);
+    const page = await pdf.getPage(1);
+    const viewport = page.getViewport({ scale: 1 });
+    expect(viewport.width / MM_TO_PT).toBeCloseTo(210, 2);
+    expect(viewport.height / MM_TO_PT).toBeCloseTo(297, 2);
+
+    const pixels = await renderPage(pdf, 1, 4);
+    const card = prepared.pages[0][0];
+    const pxPerMm = pixels.scale * MM_TO_PT;
+    const x = Math.floor((card.rect.x + 5) * pxPerMm);
+    const y = Math.floor((card.rect.y + 5) * pxPerMm);
+    const index = (y * pixels.width + x) * 4;
+    expect(pixels.data[index]).toBeLessThan(40);
+    expect(pixels.data[index + 1]).toBeGreaterThan(215);
+    expect(pixels.data[index + 2]).toBeLessThan(40);
+
+    expect(inkBox(pixels, card.rect)).not.toBeNull();
   });
 
   it('bundles every TTF referenced by the font catalog', () => {

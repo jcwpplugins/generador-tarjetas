@@ -16,6 +16,8 @@ Incluido:
 - medidas físicas de tarjeta en milímetros;
 - configuración de impresión A4;
 - editor visual y numérico del texto;
+- capas heredadas de texto e imagen y fondo de tarjeta por imagen o color sólido;
+- flujo guiado por pasos en el panel lateral;
 - vista previa multipágina con zoom y miniaturas;
 - exportación PDF vectorial con imagen y fuentes incrustadas;
 - pruebas automatizadas y documentación.
@@ -26,13 +28,14 @@ Excluido:
 - guardado permanente de proyectos;
 - otros tamaños de papel distintos de A4;
 - edición de varias plantillas distintas en un mismo documento;
-- texto multilínea o varios campos de texto por tarjeta.
+- texto multilínea.
 
 ## 3. Flujo principal
 
 1. La aplicación arranca con `sample-background.png` y 10 nombres de ejemplo.
-2. El usuario puede cambiar imagen, tamaño de tarjeta, nombres e impresión.
-3. El usuario edita la tarjeta modelo (tipografía, color, posición y rotación).
+2. El usuario recorre los pasos **Fondo → Tamaño y hoja → Textos → Exportar**.
+3. En **Textos** selecciona el nombre o añade capas de texto e imagen; el inspector
+   muestra solo las opciones del elemento seleccionado.
 4. Cada cambio recalcula el documento de forma síncrona y actualiza la vista previa.
 5. Al pulsar **Exportar PDF**, si no hay errores, se genera y descarga el PDF.
 
@@ -44,7 +47,8 @@ Excluido:
 - **RF-IMG-2**: muestra miniatura, nombre de archivo, dimensiones originales en
   píxeles y tamaño del archivo.
 - **RF-IMG-3**: se puede sustituir sin perder nombres, configuración ni tipografía.
-- **RF-IMG-4**: se puede quitar; sin imagen la exportación queda bloqueada.
+- **RF-IMG-4**: se puede quitar; en modo fondo por imagen la exportación queda
+  bloqueada, pero en modo color sólido no se exige imagen.
 - **RF-IMG-5**: valida extensión, contenido real, tamaño no vacío y dimensiones.
 - **RF-IMG-6**: un archivo inválido muestra un error comprensible y conserva la
   imagen anterior.
@@ -110,6 +114,20 @@ Excluido:
 - **RF-EDI-11**: acción de restablecer estilo y posición.
 - **RF-EDI-12**: la tarjeta modelo y todas las tarjetas comparten exactamente la
   misma plantilla; solo cambia el nombre.
+- **RF-EDI-13**: el nombre, cada texto y cada imagen son elementos seleccionables;
+  el inspector contextual muestra solo las opciones del elemento seleccionado y un
+  clic fuera de la tarjeta lo deselecciona.
+- **RF-EDI-14**: el elemento seleccionado se arrastra con el ratón y se mueve con
+  las flechas; el resto de elementos no se desplaza.
+- **RF-EDI-15**: el elemento seleccionado muestra cuatro tiradores de tamaño en las
+  esquinas y un tirador circular de rotación; en texto y nombre las esquinas escalan
+  el tamaño de fuente y el círculo rota alrededor de la línea base; en imágenes las
+  esquinas escalan ancho/alto conservando la proporción y el círculo rota alrededor
+  del centro.
+- **RF-EDI-16**: las imágenes se pueden voltear en horizontal y en vertical sin
+  mover su caja; el volteo se aplica igual en la vista previa y en el PDF.
+- **RF-EDI-17**: el nombre, cada texto y cada imagen tienen transparencia de 0 a
+  100 %, editable en el inspector y aplicada igual en la vista previa y en el PDF.
 
 ### 4.6 Vista previa
 
@@ -140,7 +158,8 @@ Excluido:
 - **RF-PER-1**: la configuración completa se guarda en `localStorage` y se restaura
   al volver a cargar la aplicación.
 - **RF-PER-2**: se guardan tamaño de tarjeta, impresión, tipografía, posición,
-  ajuste de imagen, lista de nombres e imagen de fondo.
+  ajuste de imagen, lista de nombres, capas de texto e imagen, fondo de tarjeta e
+  imagen de fondo.
 - **RF-PER-3**: los datos leídos se validan campo por campo; un valor corrupto o
   fuera de rango cae al valor por defecto sin romper el editor.
 - **RF-PER-4**: la imagen de fondo se guarda en IndexedDB para admitir archivos de
@@ -148,6 +167,29 @@ Excluido:
   cabe, se avisa al usuario de que la imagen no se conservará.
 - **RF-PER-5**: existe una acción para borrar lo guardado y volver a los valores por
   defecto.
+
+### 4.9 Capas heredadas y fondo de tarjeta
+
+- **RF-CAP-1**: se pueden añadir varios textos estáticos y varias imágenes
+  decorativas; todos se repiten idénticos en cada tarjeta.
+- **RF-CAP-2**: cada capa de texto tiene contenido, familia, tamaño, color, negrita,
+  cursiva, rotación y posición X/Y en milímetros.
+- **RF-CAP-3**: cada capa de imagen tiene archivo, ancho, alto, rotación, volteo
+  horizontal/vertical y posición X/Y en milímetros; se puede sustituir o quitar.
+- **RF-CAP-4**: las capas se dibujan con la misma geometría en la vista previa y en
+  el PDF, recortadas al borde de la tarjeta.
+- **RF-CAP-5**: el fondo de tarjeta puede ser la imagen cargada o un color sólido
+  hexadecimal; en modo color no se exige imagen para exportar.
+- **RF-CAP-6**: las capas y el fondo se validan y se sanean al restaurar la
+  configuración guardada; las capas corruptas se descartan campo a campo.
+- **RF-CAP-7**: el panel lateral se organiza en los pasos Fondo, Tamaño y hoja,
+  Textos y Exportar, con navegación y estado visual del paso actual.
+- **RF-CAP-8**: una capa de imagen puede sobresalir de la tarjeta para mostrar solo
+  la zona deseada y puede ampliarse por encima del tamaño de la tarjeta (hasta
+  1000 mm); se exige un mínimo de 3 mm visibles y el desbordamiento se recorta al
+  borde en la vista previa y en el PDF.
+- **RF-CAP-9**: cada capa guarda su transparencia (0–1) y las configuraciones
+  antiguas sin ese campo migran a opaca.
 
 ## 5. Requisitos no funcionales
 
@@ -179,6 +221,13 @@ Excluido:
 | CA-10 | La vista previa y el PDF comparten distribución y geometría | `pdf.test.ts` + modelo único |
 | CA-11 | La exportación se bloquea con errores y muestra el motivo | `App.test.tsx`, `pdf.test.ts` |
 | CA-12 | El PDF contiene texto vectorial, no una captura de la vista previa | `pdf.test.ts` + `verify-pdf.mjs` |
+| CA-13 | Las capas de texto e imagen se dibujan en cada tarjeta en su posición | `layers.test.ts`, `pdf.test.ts`, UI |
+| CA-14 | El fondo por color sólido exporta sin imagen y pinta la tarjeta | `layers.test.ts`, `pdf.test.ts`, UI |
+| CA-15 | Los tiradores redimensionan y rotan texto e imagen en la tarjeta modelo | `App.test.tsx`, `pdf.test.ts` |
+| CA-16 | El volteo H/V de una imagen no mueve su caja y se refleja en el PDF | `pdf.test.ts`, `App.test.tsx` |
+| CA-17 | Una imagen fuera de la tarjeta se recorta al borde en el PDF | `pdf.test.ts`, `App.test.tsx` |
+| CA-19 | Una imagen se puede ampliar por encima del tamaño de la tarjeta | `App.test.tsx` |
+| CA-18 | La transparencia de un elemento se aplica en vista previa y PDF | `pdf.test.ts`, `App.test.tsx` |
 
 ## 7. Casos límite
 
