@@ -245,6 +245,7 @@ describe('PDF export', () => {
       makeConfig((current) => {
         magenta(current);
         current.namesText = longName;
+        current.template.autoFit = true;
         current.template.maxWidthMm = 80;
         current.template.minFontSizePt = 2;
       }),

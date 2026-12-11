@@ -32,8 +32,7 @@ Excluido:
 
 1. La aplicación arranca con `sample-background.png` y 10 nombres de ejemplo.
 2. El usuario puede cambiar imagen, tamaño de tarjeta, nombres e impresión.
-3. El usuario edita la tarjeta modelo (tipografía, color, alineación, posición,
-   rotación, ancho máximo y autoajuste).
+3. El usuario edita la tarjeta modelo (tipografía, color, posición y rotación).
 4. Cada cambio recalcula el documento de forma síncrona y actualiza la vista previa.
 5. Al pulsar **Exportar PDF**, si no hay errores, se genera y descarga el PDF.
 
@@ -94,19 +93,20 @@ Excluido:
 
 - **RF-EDI-1**: familia tipográfica elegida entre 16 Google Fonts, con un selector
   que muestra cada familia en su propia tipografía.
-- **RF-EDI-2**: tamaño en puntos, color hexadecimal, negrita, cursiva y alineación
-  horizontal/vertical. Negrita y cursiva solo se ofrecen si la familia tiene ese
-  corte real; en caso contrario el control se deshabilita y el estilo se limpia.
+- **RF-EDI-2**: tamaño en puntos, color hexadecimal, negrita y cursiva. Negrita y
+  cursiva solo se ofrecen si la familia tiene ese corte real; en caso contrario el
+  control se deshabilita y el estilo se limpia.
 - **RF-EDI-3**: el nombre se arrastra dentro de la tarjeta con el ratón.
 - **RF-EDI-4**: las flechas mueven el texto; `Shift` usa pasos mayores.
-- **RF-EDI-5**: X/Y se pueden editar numéricamente en milímetros.
+- **RF-EDI-5**: X/Y se pueden editar numéricamente en milímetros, dentro del
+  desplegable **Posición y rotación**.
 - **RF-EDI-6**: hay acciones para centrar horizontal y verticalmente.
-- **RF-EDI-7**: por defecto el texto no puede salir de la tarjeta; la opción
-  **Permitir desbordamiento** lo autoriza explícitamente.
-- **RF-EDI-8**: rotación opcional en grados.
-- **RF-EDI-9**: autoajuste opcional con tamaño mínimo; el tamaño se reduce solo si
-  el nombre supera el ancho máximo.
-- **RF-EDI-10**: ancho máximo opcional, limitado al ancho de la tarjeta.
+- **RF-EDI-7**: el texto siempre se mantiene dentro de la tarjeta; no hay opción de
+  desbordamiento.
+- **RF-EDI-8**: rotación opcional en grados, dentro del mismo desplegable.
+- **RF-EDI-9**: el tamaño escrito se aplica tal cual: no hay autoajuste ni tamaño
+  mínimo.
+- **RF-EDI-10**: la alineación es siempre centrada (horizontal y vertical).
 - **RF-EDI-11**: acción de restablecer estilo y posición.
 - **RF-EDI-12**: la tarjeta modelo y todas las tarjetas comparten exactamente la
   misma plantilla; solo cambia el nombre.

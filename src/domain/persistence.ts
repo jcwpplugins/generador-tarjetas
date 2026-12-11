@@ -4,11 +4,9 @@ import type {
   BackgroundImage,
   CardSize,
   FitMode,
-  HorizontalAlign,
   Orientation,
   PrintSettings,
   TextTemplate,
-  VerticalAlign,
 } from './types';
 import { FONT_FAMILIES } from './types';
 import {
@@ -37,8 +35,6 @@ export const MAX_PERSISTED_IMAGE_CHARS = 2_500_000;
 
 const MAX_NAMES_TEXT_CHARS = 50_000;
 const VALID_FAMILIES = new Set<string>(FONT_FAMILIES);
-const VALID_H = new Set<HorizontalAlign>(['left', 'center', 'right']);
-const VALID_V = new Set<VerticalAlign>(['top', 'middle', 'bottom']);
 const VALID_FIT = new Set<FitMode>(['cover', 'contain']);
 
 export interface PersistedPayload {
@@ -128,26 +124,7 @@ function sanitizeTemplate(raw: unknown, card: CardSize): TextTemplate {
       ? (raw.family as TextTemplate['family'])
       : base.family;
   const fontSizePt = clampNumber(raw.fontSizePt, base.fontSizePt, 1, 500);
-  const minFontSizePt = clampNumber(
-    raw.minFontSizePt,
-    Math.min(base.minFontSizePt, fontSizePt),
-    1,
-    fontSizePt,
-  );
-  const hAlign =
-    typeof raw.hAlign === 'string' && VALID_H.has(raw.hAlign as HorizontalAlign)
-      ? (raw.hAlign as HorizontalAlign)
-      : base.hAlign;
-  const vAlign =
-    typeof raw.vAlign === 'string' && VALID_V.has(raw.vAlign as VerticalAlign)
-      ? (raw.vAlign as VerticalAlign)
-      : base.vAlign;
-  const maxWidthMm =
-    raw.maxWidthMm === null
-      ? null
-      : typeof raw.maxWidthMm === 'number' && Number.isFinite(raw.maxWidthMm)
-        ? clampNumber(raw.maxWidthMm, card.widthMm, 1, card.widthMm)
-        : base.maxWidthMm;
+  const maxWidthMm = null;
 
   return {
     family,
@@ -158,15 +135,15 @@ function sanitizeTemplate(raw: unknown, card: CardSize): TextTemplate {
         : base.color,
     bold: fontSupportsBold(family) && bool(raw.bold, base.bold),
     italic: fontSupportsItalic(family) && bool(raw.italic, base.italic),
-    hAlign,
-    vAlign,
+    hAlign: 'center',
+    vAlign: 'middle',
     xMm: clampNumber(raw.xMm, base.xMm, -1000, 1000),
     yMm: clampNumber(raw.yMm, base.yMm, -1000, 1000),
     rotationDeg: clampNumber(raw.rotationDeg, base.rotationDeg, -360, 360),
     maxWidthMm,
-    autoFit: bool(raw.autoFit, base.autoFit),
-    minFontSizePt,
-    allowOverflow: bool(raw.allowOverflow, base.allowOverflow),
+    autoFit: false,
+    minFontSizePt: base.minFontSizePt,
+    allowOverflow: false,
   };
 }
 

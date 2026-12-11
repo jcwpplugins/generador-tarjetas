@@ -523,9 +523,9 @@ export function createDefaultTemplate(card: CardSize): TextTemplate {
     xMm: card.widthMm / 2,
     yMm: card.heightMm * 0.7,
     rotationDeg: 0,
-    maxWidthMm: Math.round(card.widthMm * 0.8 * 10) / 10,
-    autoFit: true,
-    minFontSizePt: 8,
+    maxWidthMm: null,
+    autoFit: false,
+    minFontSizePt: 6,
     allowOverflow: false,
   };
 }

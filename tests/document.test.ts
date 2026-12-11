@@ -182,6 +182,7 @@ describe('prepareDocument · validation and inheritance integration', () => {
     const prepared = prepareDocument(
       build((current) => {
         current.namesText = 'X'.repeat(200);
+        current.template.autoFit = true;
         current.template.minFontSizePt = 12;
       }),
     );

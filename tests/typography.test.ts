@@ -187,7 +187,7 @@ describe('anchor and baseline geometry', () => {
     const t = createDefaultTemplate(card);
     expect(t.xMm).toBe(50);
     expect(t.yMm).toBe(70);
-    expect(t.maxWidthMm).toBe(80);
+    expect(t.maxWidthMm).toBeNull();
     expect(t.fontSizePt).toBe(18);
   });
 });

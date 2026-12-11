@@ -54,6 +54,8 @@
 - [x] Carga automática del ejemplo.
 - [x] Persistencia de la configuración en `localStorage` con restauración al recargar.
 - [x] Acción para restablecer la configuración guardada.
+- [x] Interfaz simplificada: tipografía y posición en una sola sección bajo la imagen,
+  X/Y y rotación en un desplegable, sin autoajuste, desbordamiento ni alineaciones.
 - [x] Imagen de fondo en IndexedDB (las imágenes grandes ya no se pierden al recargar).
 - [x] Aviso cuando el ajuste automático impide aplicar el tamaño de texto escrito.
 

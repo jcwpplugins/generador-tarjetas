@@ -210,6 +210,22 @@ no garantiza geometría física. La combinación cubre el recorrido completo.
 - **Comprobado:** en Chromium, PNG de 4,8 MB restaurado tras recargar; con ancho
   máximo de 30 mm el aviso aparece y a 80 mm el texto pasa a 60 pt.
 
+## Revisión 8 · Interfaz simplificada
+
+- **Hallazgo:** el panel acumulaba opciones que el usuario no usa y que estorbaban:
+  autoajuste, tamaño mínimo, desbordamiento, alineaciones y ancho máximo, repartidas
+  en dos secciones separadas (tipografía y posición).
+- **Resolución:** «Tipografía» y «Posición del nombre» pasan a una sola sección
+  **Tipografía y posición** justo debajo de la imagen; X/Y y rotación viven en el
+  desplegable **Posición y rotación**. Se eliminan autoajuste, tamaño mínimo,
+  desbordamiento, alineaciones y ancho máximo. En el modelo quedan fijos
+  `hAlign: 'center'`, `vAlign: 'middle'`, `autoFit: false`, `allowOverflow: false` y
+  `maxWidthMm: null`, y la lectura de la configuración guardada los fuerza para que
+  una copia antigua no reactive opciones retiradas.
+- **Comprobado:** `npx tsc --noEmit` sin errores, 95 pruebas en verde y build
+  correcto. La comprobación visual en el navegador quedó pendiente por falta de
+  permiso de acceso al navegador.
+
 ## Riesgos y mitigaciones
 
 | Riesgo | Mitigación |

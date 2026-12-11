@@ -36,6 +36,13 @@ async function renderApp() {
   return result;
 }
 
+function openPositionFields() {
+  const details = screen.getByText('Posición y rotación').closest('details');
+  if (!details) throw new Error('No se encontró el desplegable de posición.');
+  details.open = true;
+  return details;
+}
+
 describe('application interface', () => {
   beforeEach(() => {
     window.localStorage.clear();
@@ -204,6 +211,7 @@ describe('application interface', () => {
 
   it('moves the name with the arrow keys and updates the X coordinate', async () => {
     const { container } = await renderApp();
+    openPositionFields();
     const editor = container.querySelector('.card-editor-svg') as SVGSVGElement;
     expect(editor).not.toBeNull();
     fireEvent.keyDown(editor, { key: 'ArrowRight' });
@@ -217,6 +225,7 @@ describe('application interface', () => {
 
   it('moves the name by dragging it inside the card', async () => {
     const { container } = await renderApp();
+    openPositionFields();
     const editor = container.querySelector('.card-editor-svg') as SVGSVGElement;
     const handle = screen.getByTestId('text-drag-handle');
     Object.assign(editor, {
@@ -310,14 +319,26 @@ describe('application interface', () => {
     );
   });
 
-  it('explains when auto-fit caps the typed font size', async () => {
+  it('shows the simplified typography section with position collapsed', async () => {
     await renderApp();
-    expect(screen.queryByText(/ningún nombre cabe/)).not.toBeInTheDocument();
-    fireEvent.change(screen.getByPlaceholderText('Sin límite'), {
-      target: { value: '5' },
-    });
+    expect(screen.queryByText('Ajuste automático')).not.toBeInTheDocument();
+    expect(screen.queryByText('Permitir desbordamiento')).not.toBeInTheDocument();
+    expect(screen.queryByText('Alineación horizontal')).not.toBeInTheDocument();
+    expect(screen.queryByText('Alineación vertical')).not.toBeInTheDocument();
+    expect(screen.queryByText('Ancho máximo')).not.toBeInTheDocument();
+    expect(screen.queryByText('Tamaño mínimo')).not.toBeInTheDocument();
+    expect(screen.queryByText('Posición del nombre')).not.toBeInTheDocument();
+
+    const details = screen.getByText('Posición y rotación').closest('details');
+    expect(details).not.toBeNull();
+    expect(details?.open).toBe(false);
+
+    openPositionFields();
     expect(
-      await screen.findByText(/ningún nombre cabe en el ancho máximo \(5 mm\)/),
+      screen.getByRole('spinbutton', { name: /Posición X/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('spinbutton', { name: /Posición Y/i }),
     ).toBeInTheDocument();
   });
 

@@ -232,13 +232,6 @@ export default function App() {
           ...current.template,
           xMm: round(resolved.anchorXmm),
           yMm: round(resolved.anchorYmm),
-          maxWidthMm:
-            current.template.maxWidthMm === null
-              ? null
-              : current.template.maxWidthMm >= current.card.widthMm
-                ? // It was "full card width": keep following the card.
-                  nextCard.widthMm
-                : Math.min(current.template.maxWidthMm, nextCard.widthMm),
         },
       };
     });
@@ -265,15 +258,6 @@ export default function App() {
         const resolved = resolveText(name, nextTemplate, current.card, { metrics });
         if (patch.xMm !== undefined) nextTemplate.xMm = round(resolved.anchorXmm);
         if (patch.yMm !== undefined) nextTemplate.yMm = round(resolved.anchorYmm);
-      }
-      if (
-        nextTemplate.maxWidthMm !== null &&
-        Number.isFinite(nextTemplate.maxWidthMm)
-      ) {
-        nextTemplate.maxWidthMm = Math.min(
-          Math.max(1, nextTemplate.maxWidthMm),
-          current.card.widthMm,
-        );
       }
       return { ...current, template: nextTemplate };
     });

@@ -1,11 +1,7 @@
 import { useRef, useState } from 'react';
 import {
   AlignCenter,
-  AlignLeft,
-  AlignRight,
   AlignVerticalJustifyCenter,
-  AlignVerticalJustifyEnd,
-  AlignVerticalJustifyStart,
   Bold,
   CaseSensitive,
   Image as ImageIcon,
@@ -27,11 +23,9 @@ import type {
   AppConfig,
   CardSize,
   FontMetrics,
-  HorizontalAlign,
   PreparedDocument,
   PrintSettings,
   TextTemplate,
-  VerticalAlign,
 } from '../domain/types';
 import { parseNames } from '../domain/names';
 import {
@@ -41,7 +35,7 @@ import {
 } from '../domain/typography';
 import { formatBytes } from '../lib/image';
 import { FontPicker } from './FontPicker';
-import { IssueList, NumberField, Section, Segmented, Toggle } from './ui';
+import { Collapsible, IssueList, NumberField, Section, Segmented, Toggle } from './ui';
 
 const CARD_PRESETS: { label: string; widthMm: number; heightMm: number }[] = [
   { label: '100 × 100', widthMm: 100, heightMm: 100 },
@@ -90,30 +84,6 @@ export function Sidebar({
   const template = config.template;
   const supportsBold = fontSupportsBold(template.family);
   const supportsItalic = fontSupportsItalic(template.family);
-  // Auto-fit can cap the size the user typed; say so instead of failing silently.
-  const resolvedCards = prepared.pages.flat();
-  const shrunkCards = resolvedCards.filter(
-    (card) => card.text.fontSizePt < template.fontSizePt - 0.01,
-  );
-  const largestShownPt = resolvedCards.reduce(
-    (max, card) => Math.max(max, card.text.fontSizePt),
-    0,
-  );
-  const smallestShownPt = shrunkCards.reduce(
-    (min, card) => Math.min(min, card.text.fontSizePt),
-    Infinity,
-  );
-  const fitLimit =
-    template.maxWidthMm !== null && Number.isFinite(template.maxWidthMm)
-      ? `el ancho máximo (${template.maxWidthMm} mm)`
-      : 'la tarjeta';
-  const formatPt = (value: number) => `${Math.round(value * 10) / 10} pt`;
-  let sizeNotice: string | null = null;
-  if (shrunkCards.length > 0 && shrunkCards.length === resolvedCards.length) {
-    sizeNotice = `A ${formatPt(template.fontSizePt)} ningún nombre cabe en ${fitLimit}: se muestran a ${formatPt(largestShownPt)} como máximo. Aumenta «Ancho máximo» o desactiva «Ajuste automático».`;
-  } else if (shrunkCards.length > 0) {
-    sizeNotice = `${shrunkCards.length} de ${resolvedCards.length} nombres se reducen (hasta ${formatPt(smallestShownPt)}) para caber en ${fitLimit}.`;
-  }
   const relaxedIssues = prepared.issues.filter((entry) =>
     entry.code.startsWith('margin-relaxed'),
   );
@@ -239,6 +209,164 @@ export function Sidebar({
 
         <Section
           step="02"
+          title="Tipografía y posición"
+          hint="La primera tarjeta define el estilo de todas."
+          icon={<Type size={16} />}
+          className="section-fonts"
+        >
+          <FontPicker
+            value={template.family}
+            onChange={(family) => {
+              const nextBold = fontSupportsBold(family);
+              const nextItalic = fontSupportsItalic(family);
+              onPatchTemplate({
+                family,
+                bold: nextBold ? template.bold : false,
+                italic: nextItalic ? template.italic : false,
+              });
+            }}
+          />
+
+          <div className="two-col">
+            <NumberField
+              label="Tamaño"
+              value={template.fontSizePt}
+              onChange={(value) => onPatchTemplate({ fontSizePt: value })}
+              min={1}
+              max={500}
+              step={0.5}
+              unit="pt"
+            />
+            <label className="field">
+              <span className="field-label">Color</span>
+              <span className="color-wrap">
+                <input
+                  type="color"
+                  className="color-input"
+                  value={isHexColor(template.color) ? template.color : '#ffffff'}
+                  onChange={(event) => onPatchTemplate({ color: event.target.value })}
+                  aria-label="Color del texto"
+                />
+                <input
+                  type="text"
+                  className={`hex-input${isHexColor(template.color) ? '' : ' is-invalid'}`}
+                  value={template.color}
+                  spellCheck={false}
+                  onChange={(event) => onPatchTemplate({ color: event.target.value })}
+                  aria-label="Color hexadecimal"
+                />
+              </span>
+            </label>
+          </div>
+
+          <div className="control-block">
+            <span className="field-label">Estilo</span>
+            <div className="style-row">
+              <button
+                type="button"
+                className={`icon-toggle${template.bold ? ' is-active' : ''}`}
+                aria-pressed={template.bold}
+                aria-label="Negrita"
+                disabled={!supportsBold}
+                title={
+                  supportsBold
+                    ? 'Negrita'
+                    : 'Esta familia solo incluye un peso; no tiene negrita real.'
+                }
+                onClick={() => onPatchTemplate({ bold: !template.bold })}
+              >
+                <Bold size={16} />
+              </button>
+              <button
+                type="button"
+                className={`icon-toggle${template.italic ? ' is-active' : ''}`}
+                aria-pressed={template.italic}
+                aria-label="Cursiva"
+                disabled={!supportsItalic}
+                title={
+                  supportsItalic
+                    ? 'Cursiva'
+                    : 'Esta familia no incluye una variante cursiva real.'
+                }
+                onClick={() => onPatchTemplate({ italic: !template.italic })}
+              >
+                <Italic size={16} />
+              </button>
+              <span className="style-divider" />
+              <span className="mini-label">
+                <Palette size={13} />
+                {template.bold || template.italic
+                  ? [template.bold ? 'Negrita' : '', template.italic ? 'Cursiva' : '']
+                      .filter(Boolean)
+                      .join(' · ')
+                  : 'Regular'}
+              </span>
+            </div>
+            {!supportsBold || !supportsItalic ? (
+              <span className="field-hint">
+                {[
+                  !supportsBold ? 'sin negrita' : '',
+                  !supportsItalic ? 'sin cursiva' : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}{' '}
+                — el PDF incrusta exactamente la variante que ves.
+              </span>
+            ) : null}
+          </div>
+
+          <Collapsible
+            title="Posición y rotación"
+            hint="Coordenadas en mm desde la esquina superior izquierda."
+            icon={<Move size={14} />}
+          >
+            <div className="two-col">
+              <NumberField
+                label="Posición X"
+                value={template.xMm}
+                onChange={(value) => onPatchTemplate({ xMm: value })}
+                step={0.5}
+                unit="mm"
+              />
+              <NumberField
+                label="Posición Y"
+                value={template.yMm}
+                onChange={(value) => onPatchTemplate({ yMm: value })}
+                step={0.5}
+                unit="mm"
+              />
+            </div>
+            <NumberField
+              label="Rotación"
+              value={template.rotationDeg}
+              onChange={(value) => onPatchTemplate({ rotationDeg: value })}
+              step={1}
+              unit="°"
+            />
+            <div className="button-grid">
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => onPatchTemplate({ xMm: config.card.widthMm / 2 })}
+              >
+                <AlignCenter size={14} /> Centrar H
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => onPatchTemplate({ yMm: config.card.heightMm / 2 })}
+              >
+                <AlignVerticalJustifyCenter size={14} /> Centrar V
+              </button>
+            </div>
+          </Collapsible>
+          <button type="button" className="btn btn-ghost btn-block" onClick={onResetTemplate}>
+            <RefreshCw size={14} /> Restablecer estilo y posición
+          </button>
+        </Section>
+
+        <Section
+          step="03"
           title="Tamaño de la tarjeta"
           hint="Dimensiones físicas reales, en milímetros."
           icon={<Ruler size={16} />}
@@ -279,7 +407,7 @@ export function Sidebar({
         </Section>
 
         <Section
-          step="03"
+          step="04"
           title="Lista de nombres"
           hint="Un nombre por línea. Las líneas vacías se ignoran."
           icon={<Users size={16} />}
@@ -316,7 +444,7 @@ export function Sidebar({
         </Section>
 
         <Section
-          step="04"
+          step="05"
           title="Impresión"
           hint="Hoja, márgenes y separación de la cuadrícula."
           icon={<Settings2 size={16} />}
@@ -387,259 +515,6 @@ export function Sidebar({
               <span>{relaxedIssues[0].message}</span>
             </div>
           ) : null}
-        </Section>
-
-        <Section
-          step="05"
-          title="Tipografía"
-          hint="La primera tarjeta define el estilo de todas."
-          icon={<Type size={16} />}
-          className="section-fonts"
-        >
-          <FontPicker
-            value={template.family}
-            onChange={(family) => {
-              const nextBold = fontSupportsBold(family);
-              const nextItalic = fontSupportsItalic(family);
-              onPatchTemplate({
-                family,
-                bold: nextBold ? template.bold : false,
-                italic: nextItalic ? template.italic : false,
-              });
-            }}
-          />
-
-          <div className="two-col">
-            <NumberField
-              label="Tamaño"
-              value={template.fontSizePt}
-              onChange={(value) => onPatchTemplate({ fontSizePt: value })}
-              min={1}
-              max={500}
-              step={0.5}
-              unit="pt"
-            />
-            <label className="field">
-              <span className="field-label">Color</span>
-              <span className="color-wrap">
-                <input
-                  type="color"
-                  className="color-input"
-                  value={isHexColor(template.color) ? template.color : '#ffffff'}
-                  onChange={(event) => onPatchTemplate({ color: event.target.value })}
-                  aria-label="Color del texto"
-                />
-                <input
-                  type="text"
-                  className={`hex-input${isHexColor(template.color) ? '' : ' is-invalid'}`}
-                  value={template.color}
-                  spellCheck={false}
-                  onChange={(event) => onPatchTemplate({ color: event.target.value })}
-                  aria-label="Color hexadecimal"
-                />
-              </span>
-            </label>
-          </div>
-          {sizeNotice ? (
-            <p className="field-hint is-warning" role="status">
-              {sizeNotice}
-            </p>
-          ) : null}
-
-          <div className="control-block">
-            <span className="field-label">Estilo</span>
-            <div className="style-row">
-              <button
-                type="button"
-                className={`icon-toggle${template.bold ? ' is-active' : ''}`}
-                aria-pressed={template.bold}
-                aria-label="Negrita"
-                disabled={!supportsBold}
-                title={
-                  supportsBold
-                    ? 'Negrita'
-                    : 'Esta familia solo incluye un peso; no tiene negrita real.'
-                }
-                onClick={() => onPatchTemplate({ bold: !template.bold })}
-              >
-                <Bold size={16} />
-              </button>
-              <button
-                type="button"
-                className={`icon-toggle${template.italic ? ' is-active' : ''}`}
-                aria-pressed={template.italic}
-                aria-label="Cursiva"
-                disabled={!supportsItalic}
-                title={
-                  supportsItalic
-                    ? 'Cursiva'
-                    : 'Esta familia no incluye una variante cursiva real.'
-                }
-                onClick={() => onPatchTemplate({ italic: !template.italic })}
-              >
-                <Italic size={16} />
-              </button>
-              <span className="style-divider" />
-              <span className="mini-label">
-                <Palette size={13} />
-                {template.bold || template.italic
-                  ? [template.bold ? 'Negrita' : '', template.italic ? 'Cursiva' : '']
-                      .filter(Boolean)
-                      .join(' · ')
-                  : 'Regular'}
-              </span>
-            </div>
-            {!supportsBold || !supportsItalic ? (
-              <span className="field-hint">
-                {[
-                  !supportsBold ? 'sin negrita' : '',
-                  !supportsItalic ? 'sin cursiva' : '',
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}{' '}
-                — el PDF incrusta exactamente la variante que ves.
-              </span>
-            ) : null}
-          </div>
-
-          <div className="control-block">
-            <span className="field-label">Alineación horizontal</span>
-            <Segmented
-              ariaLabel="Alineación horizontal del texto"
-              compact
-              value={template.hAlign}
-              onChange={(value: HorizontalAlign) => onPatchTemplate({ hAlign: value })}
-              options={[
-                { value: 'left', label: <AlignLeft size={15} />, title: 'Izquierda' },
-                { value: 'center', label: <AlignCenter size={15} />, title: 'Centro' },
-                { value: 'right', label: <AlignRight size={15} />, title: 'Derecha' },
-              ]}
-            />
-          </div>
-
-          <div className="control-block">
-            <span className="field-label">Alineación vertical</span>
-            <Segmented
-              ariaLabel="Alineación vertical del texto"
-              compact
-              value={template.vAlign}
-              onChange={(value: VerticalAlign) => onPatchTemplate({ vAlign: value })}
-              options={[
-                {
-                  value: 'top',
-                  label: <AlignVerticalJustifyStart size={15} />,
-                  title: 'Arriba',
-                },
-                {
-                  value: 'middle',
-                  label: <AlignVerticalJustifyCenter size={15} />,
-                  title: 'Centro',
-                },
-                {
-                  value: 'bottom',
-                  label: <AlignVerticalJustifyEnd size={15} />,
-                  title: 'Abajo',
-                },
-              ]}
-            />
-          </div>
-
-          <div className="two-col">
-            <label className="field">
-              <span className="field-label">Ancho máximo</span>
-              <span className="number-wrap">
-                <input
-                  type="number"
-                  className="number-input"
-                  value={template.maxWidthMm ?? ''}
-                  min={1}
-                  step={1}
-                  placeholder="Sin límite"
-                  onChange={(event) => {
-                    const raw = event.target.value;
-                    onPatchTemplate({
-                      maxWidthMm: raw === '' ? null : Number(raw),
-                    });
-                  }}
-                />
-                <span className="number-unit">mm</span>
-              </span>
-            </label>
-            <NumberField
-              label="Rotación"
-              value={template.rotationDeg}
-              onChange={(value) => onPatchTemplate({ rotationDeg: value })}
-              step={1}
-              unit="°"
-            />
-          </div>
-
-          <Toggle
-            label="Ajuste automático"
-            description="Reduce solo los nombres que no caben."
-            checked={template.autoFit}
-            onChange={(checked) => onPatchTemplate({ autoFit: checked })}
-          />
-          {template.autoFit ? (
-            <NumberField
-              label="Tamaño mínimo"
-              value={template.minFontSizePt}
-              onChange={(value) => onPatchTemplate({ minFontSizePt: value })}
-              min={1}
-              max={template.fontSizePt}
-              step={0.5}
-              unit="pt"
-            />
-          ) : null}
-          <Toggle
-            label="Permitir desbordamiento"
-            description="El texto puede salir del borde de la tarjeta."
-            checked={template.allowOverflow}
-            onChange={(checked) => onPatchTemplate({ allowOverflow: checked })}
-          />
-        </Section>
-
-        <Section
-          step="06"
-          title="Posición del nombre"
-          hint="Coordenadas en mm desde la esquina superior izquierda."
-          icon={<Move size={16} />}
-        >
-          <div className="two-col">
-            <NumberField
-              label="Posición X"
-              value={template.xMm}
-              onChange={(value) => onPatchTemplate({ xMm: value })}
-              step={0.5}
-              unit="mm"
-            />
-            <NumberField
-              label="Posición Y"
-              value={template.yMm}
-              onChange={(value) => onPatchTemplate({ yMm: value })}
-              step={0.5}
-              unit="mm"
-            />
-          </div>
-          <div className="button-grid">
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => onPatchTemplate({ xMm: config.card.widthMm / 2 })}
-            >
-              <AlignCenter size={14} /> Centrar H
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => onPatchTemplate({ yMm: config.card.heightMm / 2 })}
-            >
-              <AlignVerticalJustifyCenter size={14} /> Centrar V
-            </button>
-          </div>
-          <button type="button" className="btn btn-ghost btn-block" onClick={onResetTemplate}>
-            <RefreshCw size={14} /> Restablecer estilo y posición
-          </button>
         </Section>
 
         <Section title="Estado del documento" hint="Validación en tiempo real." icon={<CaseSensitive size={16} />}>

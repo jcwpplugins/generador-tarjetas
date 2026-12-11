@@ -1,6 +1,6 @@
 import { useId } from 'react';
 import type { ReactNode } from 'react';
-import { AlertTriangle, CheckCircle2, Info, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronDown, Info, XCircle } from 'lucide-react';
 import type { ValidationIssue } from '../domain/types';
 
 export function Section({
@@ -35,6 +35,34 @@ export function Section({
       </header>
       <div className="section-body">{children}</div>
     </section>
+  );
+}
+
+export function Collapsible({
+  title,
+  hint,
+  icon,
+  children,
+}: {
+  title: string;
+  hint?: string;
+  icon?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <details className="disclosure">
+      <summary className="disclosure-summary">
+        <span className="disclosure-title">
+          {icon ? <span className="disclosure-icon">{icon}</span> : null}
+          <span>
+            <span className="field-label">{title}</span>
+            {hint ? <span className="field-hint">{hint}</span> : null}
+          </span>
+        </span>
+        <ChevronDown size={15} className="disclosure-chevron" />
+      </summary>
+      <div className="disclosure-body">{children}</div>
+    </details>
   );
 }
 

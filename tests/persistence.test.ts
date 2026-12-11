@@ -58,16 +58,10 @@ function customized(): AppConfig {
       ...config.template,
       family: 'pacifico',
       fontSizePt: 24,
-      minFontSizePt: 9,
       color: '#ff8800',
-      hAlign: 'right',
-      vAlign: 'bottom',
       xMm: 12.5,
       yMm: 33.25,
       rotationDeg: -15,
-      maxWidthMm: 40,
-      autoFit: false,
-      allowOverflow: true,
     },
     fitMode: 'contain',
     namesText: 'Ana\nLuis',
@@ -138,11 +132,13 @@ describe('configuration persistence', () => {
     expect(loaded.config.print.marginMm).toBe(0);
     expect(loaded.config.template.family).toBe('inter');
     expect(loaded.config.template.fontSizePt).toBe(500);
-    expect(loaded.config.template.minFontSizePt).toBe(500);
+    expect(loaded.config.template.minFontSizePt).toBe(6);
     expect(loaded.config.template.color).toBe('#ffffff');
     expect(loaded.config.template.hAlign).toBe('center');
-    expect(loaded.config.template.maxWidthMm).toBe(50);
-    expect(loaded.config.template.autoFit).toBe(true);
+    expect(loaded.config.template.vAlign).toBe('middle');
+    expect(loaded.config.template.maxWidthMm).toBeNull();
+    expect(loaded.config.template.autoFit).toBe(false);
+    expect(loaded.config.template.allowOverflow).toBe(false);
     expect(loaded.config.fitMode).toBe('cover');
     expect(loaded.config.image).toBeNull();
   });

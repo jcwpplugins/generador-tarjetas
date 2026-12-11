@@ -22,10 +22,9 @@ misma geometría física en milímetros.
   HTML/JavaScript.
 - **Configuración de impresión**: A4 vertical/horizontal, margen, separaciones X/Y,
   centrado de la cuadrícula y líneas de corte opcionales.
-- **Editor visual de la tarjeta modelo**: familia, tamaño, color, negrita, cursiva,
-  alineación, rotación, ancho máximo, autoajuste y tamaño mínimo. El nombre se
-  arrastra con el ratón o se ajusta con las flechas; las coordenadas X/Y también se
-  pueden escribir en milímetros.
+- **Editor visual de la tarjeta modelo**: familia, tamaño, color, negrita, cursiva y
+  rotación. El nombre se arrastra con el ratón o se ajusta con las flechas; las
+  coordenadas X/Y se editan en un desplegable **Posición y rotación**.
 - **16 familias de Google Fonts** con selector visual: cada opción se muestra con su
   propia tipografía. Negrita y cursiva solo se habilitan cuando la familia publica
   ese corte real, de modo que la vista previa y el PDF nunca difieren.
@@ -76,8 +75,8 @@ El resultado queda en `dist/`.
 2. Ajusta **Tamaño de la tarjeta** (por defecto `100 × 100 mm`).
 3. Escribe los nombres en **Lista de nombres**, uno por línea.
 4. Configura **Impresión**: orientación, margen, separaciones, centrado y cortes.
-5. En **Tarjeta modelo**, edita el nombre de muestra: fuente, color, tamaño,
-   alineación y posición. Haz clic y arrastra el nombre, o escribe X/Y en mm.
+5. En **Tipografía y posición**, edita el nombre de muestra: fuente, color y tamaño.
+   Haz clic y arrastra el nombre, o abre **Posición y rotación** para escribir X/Y.
 6. Usa la **Vista previa** para revisar páginas, zoom y miniaturas.
 7. Pulsa **Exportar PDF**. El archivo se descarga con un nombre basado en la imagen,
    por ejemplo `tarjetas_diseno-ejemplo.pdf`.
@@ -238,8 +237,8 @@ Otras decisiones:
 
 - Una tarjeta debe caber físicamente en el área imprimible; si no, se muestra un
   error claro y no se genera un PDF incompleto.
-- El texto es de una sola línea por tarjeta. Los nombres muy largos se reducen si el
-  autoajuste está activo; si no, se avisa y se recorta visualmente al borde.
+- El texto es de una sola línea por tarjeta. Los nombres muy largos se avisan y se
+  recortan visualmente al borde; no hay autoajuste.
 - La rotación se aplica alrededor del origen del texto (izquierda/línea base), igual
   en la vista previa y en el PDF.
 - No hay guardado de proyectos ni historial de exportaciones.
