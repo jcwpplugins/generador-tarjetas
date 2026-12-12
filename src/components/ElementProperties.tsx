@@ -181,9 +181,11 @@ export function ElementProperties({
   const imageRef = useRef(isImage);
   imageRef.current = isImage;
 
+  // Selecting an element only reveals the icon rail; the popup stays closed
+  // until the user clicks the icon of the property they want to edit.
   useEffect(() => {
     setActiveProp(imageRef.current ? 'opacidad' : 'fuente');
-    setOpen(true);
+    setOpen(false);
   }, [selectedId]);
 
   if (!selectedId) return null;
@@ -504,9 +506,9 @@ export function ElementProperties({
             key={item.id}
             type="button"
             className={`card-prop-btn${
-              activeId === item.id ? ' is-active' : ''
+              open && activeId === item.id ? ' is-active' : ''
             }`}
-            aria-pressed={activeId === item.id}
+            aria-pressed={open && activeId === item.id}
             aria-label={item.label}
             title={item.label}
             onClick={() => {

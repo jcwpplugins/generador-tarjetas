@@ -235,6 +235,7 @@ describe('application interface', () => {
     const { container } = await renderApp();
     await openStep('Elementos');
     const user = userEvent.setup();
+    await openProp('Fuente');
     const trigger = screen.getByRole('button', { name: /Familia/ });
     expect(trigger).toHaveTextContent('Inter');
 
@@ -405,6 +406,26 @@ describe('application interface', () => {
     expect(
       screen.getByRole('spinbutton', { name: /Posición Y/i }),
     ).toBeInTheDocument();
+  });
+
+  it('keeps the property popup closed until its icon is clicked', async () => {
+    await renderApp();
+    await openStep('Elementos');
+
+    expect(
+      screen.getByRole('toolbar', { name: 'Propiedades del elemento' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Fuente' })).not.toBeInTheDocument();
+
+    await openProp('Fuente');
+    expect(screen.getByRole('group', { name: 'Fuente' })).toBeInTheDocument();
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: /Añadir texto/i }));
+    expect(
+      screen.getByRole('toolbar', { name: 'Propiedades del elemento' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Fuente' })).not.toBeInTheDocument();
   });
 
   it('keeps the global name list out of the element panel and in the header', async () => {
@@ -863,6 +884,7 @@ describe('application interface', () => {
       ).toBeInTheDocument();
     });
 
+    await openProp('Transparencia');
     const opacity = screen.getByRole('slider', {
       name: /Transparencia/i,
     }) as HTMLInputElement;
