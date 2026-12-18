@@ -17,17 +17,21 @@ export function PagePreview({
   pageIndex,
   showGuides,
   className = '',
+  cardOnly = false,
 }: {
   prepared: PreparedDocument;
   pageIndex: number;
   showGuides: boolean;
   className?: string;
+  /** Frames the first card instead of the whole sheet. */
+  cardOnly?: boolean;
 }) {
   const rawId = useId();
   const scope = safeId(rawId);
   const page = prepared.layout.pages[pageIndex];
   const cards = prepared.pages[pageIndex];
   if (!page) return null;
+  const firstCard = cardOnly ? cards[0] : undefined;
 
   const template = prepared.config.template;
   const image = prepared.config.image;
@@ -50,7 +54,11 @@ export function PagePreview({
   return (
     <svg
       className={`page-svg ${className}`}
-      viewBox={`0 0 ${page.widthMm} ${page.heightMm}`}
+      viewBox={
+        firstCard
+          ? `${firstCard.rect.x} ${firstCard.rect.y} ${firstCard.rect.width} ${firstCard.rect.height}`
+          : `0 0 ${page.widthMm} ${page.heightMm}`
+      }
       role="img"
       aria-label={ariaLabel}
       preserveAspectRatio="xMidYMid meet"
@@ -115,6 +123,7 @@ export function PagePreview({
                   y={card.rect.y}
                   width={card.rect.width}
                   height={card.rect.height}
+                  opacity={card.background.imageOpacity}
                   preserveAspectRatio={`xMidYMid ${imageFit}`}
                 />
               ) : null}

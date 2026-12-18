@@ -6,6 +6,7 @@ import {
   ChevronUp,
   ClipboardCheck,
   Download,
+  Droplet,
   Eye,
   EyeOff,
   Image as ImageIcon,
@@ -44,6 +45,7 @@ import {
   Collapsible,
   IssueList,
   NumberField,
+  RangeField,
   Segmented,
   Toggle,
 } from './ui';
@@ -491,6 +493,24 @@ export function PropertiesPanel({
                       {config.fitMode === 'cover'
                         ? 'La imagen rellena la tarjeta y se recorta por los lados si hace falta.'
                         : 'La imagen completa cabe dentro de la tarjeta; pueden quedar franjas blancas.'}
+                    </span>
+                  </Group>
+
+                  <Group title="Transparencia" icon={<Droplet size={13} />}>
+                    <RangeField
+                      label="Opacidad de la imagen"
+                      value={Math.round(config.cardBackground.imageOpacity * 100)}
+                      onChange={(value) =>
+                        onPatchBackground({ imageOpacity: value / 100 })
+                      }
+                      min={0}
+                      max={100}
+                      step={5}
+                      ariaLabel="Opacidad de la imagen de fondo"
+                    />
+                    <span className="field-hint">
+                      Al 100 % la imagen se ve completa; al 0 % queda oculta y se
+                      ve el blanco de la tarjeta. El PDF respeta el mismo valor.
                     </span>
                   </Group>
                 </>

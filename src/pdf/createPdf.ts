@@ -336,6 +336,7 @@ export async function createCardPdf({
           y: pagePoint(pageLayout.heightMm, card.rect.y + fit.y, fit.height),
           width: mm(fit.width),
           height: mm(fit.height),
+          opacity: card.background.imageOpacity,
         });
       }
       popCardClip(page);

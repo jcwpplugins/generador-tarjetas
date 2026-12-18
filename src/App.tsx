@@ -14,6 +14,7 @@ import {
   Maximize,
   Minus,
   Plus,
+  Save,
   Sparkles,
   Users,
   Wand2,
@@ -21,6 +22,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { CardEditor } from './components/CardEditor';
+import { DesignsView } from './components/DesignsView';
 import {
   PANEL_ITEMS,
   PropertiesPanel,
@@ -29,6 +31,13 @@ import {
 import { PagePreview, PageThumbnails } from './components/PagePreview';
 import { StatusPill } from './components/ui';
 import { createDefaultConfig } from './domain/defaults';
+import {
+  createDesign,
+  deleteDesign,
+  listDesigns,
+  saveDesign,
+  type DesignRecord,
+} from './domain/designs';
 import { prepareDocument } from './domain/document';
 import { firstLetter, parseNames } from './domain/names';
 import {
@@ -98,6 +107,11 @@ export default function App() {
   const restoreNameSelection = useRef(false);
   const restoreInitialSelection = useRef(false);
   const [panel, setPanel] = useState<PanelId | null>(null);
+  const [designs, setDesigns] = useState<DesignRecord[]>(() => listDesigns());
+  const [activeDesignId, setActiveDesignId] = useState<string | null>(null);
+  const [view, setView] = useState<'designs' | 'editor'>(() =>
+    listDesigns().length > 0 ? 'designs' : 'editor',
+  );
   const [imageStoreAvailable] = useState(() => isImageStoreAvailable());
   // Nothing is saved until the stored image has been read back; otherwise the
   // initial (image-less) state would overwrite it.
@@ -567,6 +581,86 @@ export default function App() {
     }));
   }
 
+  function handleOpenDesign(id: string) {
+    const design = designs.find((entry) => entry.id === id);
+    if (!design) return;
+    userTouchedImage.current = true;
+    restoreNameSelection.current = false;
+    restoreInitialSelection.current = false;
+    setConfig(design.config);
+    setActiveDesignId(design.id);
+    setPageIndex(0);
+    setSelectedId(null);
+    setPanel(null);
+    setView('editor');
+  }
+
+  function handleCreateDesign() {
+    const design = createDesign(`Diseño ${designs.length + 1}`);
+    const result = saveDesign(design);
+    setDesigns(listDesigns());
+    if (!result.ok) {
+      setToast({
+        tone: 'error',
+        message: result.error ?? 'No se pudo guardar el nuevo diseño.',
+      });
+      return;
+    }
+    userTouchedImage.current = true;
+    setConfig(design.config);
+    setActiveDesignId(design.id);
+    setPageIndex(0);
+    setSelectedId(null);
+    setPanel(null);
+    setView('editor');
+    setToast({ tone: 'success', message: 'Diseño creado.' });
+  }
+
+  function handleSaveDesign() {
+    const current = designs.find((entry) => entry.id === activeDesignId);
+    const record: DesignRecord = current
+      ? { ...current, config, updatedAt: new Date().toISOString() }
+      : { ...createDesign(`Diseño ${designs.length + 1}`, config) };
+    const result = saveDesign(record);
+    setDesigns(listDesigns());
+    if (!result.ok) {
+      setToast({
+        tone: 'error',
+        message: result.error ?? 'No se pudo guardar el diseño.',
+      });
+      return;
+    }
+    setActiveDesignId(record.id);
+    setToast({
+      tone: result.imageOmitted ? 'info' : 'success',
+      message: result.imageOmitted
+        ? 'Diseño guardado sin la imagen de fondo: no cabe en el almacenamiento del navegador.'
+        : 'Diseño guardado.',
+    });
+  }
+
+  function handleRenameDesign(name: string) {
+    const current = designs.find((entry) => entry.id === activeDesignId);
+    if (!current) return;
+    const record: DesignRecord = {
+      ...current,
+      name,
+      updatedAt: new Date().toISOString(),
+    };
+    saveDesign(record);
+    setDesigns(listDesigns());
+  }
+
+  function handleDeleteDesign(id: string) {
+    deleteDesign(id);
+    setDesigns(listDesigns());
+    if (activeDesignId === id) {
+      setActiveDesignId(null);
+      setView('designs');
+    }
+    setToast({ tone: 'info', message: 'Diseño eliminado.' });
+  }
+
   function handleResetConfig() {
     restoreNameSelection.current = false;
     restoreInitialSelection.current = false;
@@ -706,6 +800,52 @@ export default function App() {
           : 'Faltan datos';
 
   const pageWidthPx = previewPageWidthPx(page?.widthMm ?? 210, zoom);
+  const activeDesign =
+    designs.find((entry) => entry.id === activeDesignId) ?? null;
+
+  if (view === 'designs') {
+    return (
+      <div className="app">
+        <header className="topbar">
+          <div className="brand">
+            <span className="brand-mark" aria-hidden="true">
+              <span />
+            </span>
+            <div className="brand-copy">
+              <span className="brand-name">Studioline</span>
+              <span className="brand-sub">Generador de tarjetas PDF</span>
+            </div>
+          </div>
+        </header>
+        <DesignsView
+          designs={designs}
+          onCreate={handleCreateDesign}
+          onOpen={handleOpenDesign}
+          onDelete={handleDeleteDesign}
+        />
+        {toast ? (
+          <div className={`toast toast-${toast.tone}`} role="status">
+            {toast.tone === 'success' ? (
+              <CheckCircle2 size={18} />
+            ) : toast.tone === 'error' ? (
+              <AlertTriangle size={18} />
+            ) : (
+              <Info size={18} />
+            )}
+            <span>{toast.message}</span>
+            <button
+              type="button"
+              className="toast-close"
+              onClick={() => setToast(null)}
+              aria-label="Cerrar aviso"
+            >
+              <X size={15} />
+            </button>
+          </div>
+        ) : null}
+      </div>
+    );
+  }
 
   return (
     <div className="app">
@@ -796,6 +936,35 @@ export default function App() {
           </button>
         </div>
       </header>
+
+      <div className="design-bar">
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm"
+          onClick={() => setView('designs')}
+          aria-label="Volver a la lista de diseños"
+        >
+          <ChevronLeft size={15} />
+          <span>Diseños</span>
+        </button>
+        <input
+          className="design-name-input"
+          type="text"
+          value={activeDesign?.name ?? ''}
+          onChange={(event) => handleRenameDesign(event.target.value)}
+          aria-label="Nombre del diseño"
+          placeholder="Nombre del diseño"
+        />
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm"
+          onClick={handleSaveDesign}
+          aria-label="Guardar el diseño"
+        >
+          <Save size={15} />
+          <span>Guardar</span>
+        </button>
+      </div>
 
       <main className="workspace">
         <div className="stage">

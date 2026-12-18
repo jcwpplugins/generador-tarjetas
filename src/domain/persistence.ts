@@ -259,7 +259,13 @@ function sanitizeCardBackground(raw: unknown): CardBackground {
     isRecord(raw) && typeof raw.colorHex === 'string' && isHexColor(raw.colorHex)
       ? raw.colorHex
       : DEFAULT_CARD_BACKGROUND.colorHex;
-  return { kind, colorHex };
+  const imageOpacity = clampNumber(
+    isRecord(raw) ? raw.imageOpacity : undefined,
+    DEFAULT_CARD_BACKGROUND.imageOpacity,
+    0,
+    1,
+  );
+  return { kind, colorHex, imageOpacity };
 }
 
 export function sanitizeImage(raw: unknown): BackgroundImage | null {

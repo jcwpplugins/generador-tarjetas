@@ -176,6 +176,8 @@ export interface CardBackground {
   kind: 'image' | 'color';
   /** Solid colour used when `kind` is 'color'. Hexadecimal format. */
   colorHex: string;
+  /** Opacity of the background image, 0 (invisible) to 1 (opaque). */
+  imageOpacity: number;
 }
 
 export interface AppConfig {

@@ -134,6 +134,7 @@ describe('default configuration · extra layers', () => {
     expect(config.cardBackground).toEqual({
       kind: 'image',
       colorHex: '#ffffff',
+      imageOpacity: 1,
     });
     expect(config.cardBackground).toEqual(DEFAULT_CARD_BACKGROUND);
   });
@@ -555,8 +556,28 @@ describe('persistence · migration and sanitisation of layers', () => {
     expect(sanitizeConfig({}))
       .toMatchObject({ cardBackground: { kind: 'image', colorHex: '#ffffff' } });
     expect(
-      sanitizeConfig({ cardBackground: { kind: 'color', colorHex: '#123456' } }),
-    ).toMatchObject({ cardBackground: { kind: 'color', colorHex: '#123456' } });
+      sanitizeConfig({ cardBackground: { kind: 'color', colorHex: '#123456', imageOpacity: 1 } }),
+    ).toMatchObject({ cardBackground: { kind: 'color', colorHex: '#123456', imageOpacity: 1 } });
+  });
+
+  it('clamps the background image opacity and defaults it to fully opaque', () => {
+    expect(sanitizeConfig({}).cardBackground.imageOpacity).toBe(1);
+    expect(
+      sanitizeConfig({ cardBackground: { kind: 'image', imageOpacity: 0.4 } })
+        .cardBackground.imageOpacity,
+    ).toBe(0.4);
+    expect(
+      sanitizeConfig({ cardBackground: { kind: 'image', imageOpacity: 2 } })
+        .cardBackground.imageOpacity,
+    ).toBe(1);
+    expect(
+      sanitizeConfig({ cardBackground: { kind: 'image', imageOpacity: -1 } })
+        .cardBackground.imageOpacity,
+    ).toBe(0);
+    expect(
+      sanitizeConfig({ cardBackground: { kind: 'image', imageOpacity: 'mucho' } })
+        .cardBackground.imageOpacity,
+    ).toBe(1);
   });
 
   it('round-trips layers and the background through storage', () => {
@@ -589,7 +610,7 @@ describe('persistence · migration and sanitisation of layers', () => {
         'texto-1',
         'imagen-2',
       ];
-      current.cardBackground = { kind: 'color', colorHex: '#ff8800' };
+      current.cardBackground = { kind: 'color', colorHex: '#ff8800', imageOpacity: 1 };
     });
 
     const saved = savePersistedConfig(config, storage);
@@ -704,7 +725,7 @@ describe('prepareDocument · inherited layers', () => {
     const config = build((current) => {
       current.extraTexts = [textLayer(), textLayer({ id: 'texto-2', text: 'Otro' })];
       current.extraImages = [imageLayer()];
-      current.cardBackground = { kind: 'color', colorHex: '#000000' };
+      current.cardBackground = { kind: 'color', colorHex: '#000000', imageOpacity: 1 };
     });
     const prepared = prepareDocument(config);
     const cards = prepared.pages.flat();
@@ -778,7 +799,7 @@ describe('prepareDocument · card background mode', () => {
     const prepared = prepareDocument(
       build((current) => {
         current.image = null;
-        current.cardBackground = { kind: 'color', colorHex: '#ff8800' };
+        current.cardBackground = { kind: 'color', colorHex: '#ff8800', imageOpacity: 1 };
       }),
     );
     expect(codes(prepared.issues).has('image-missing')).toBe(false);
@@ -795,7 +816,7 @@ describe('prepareDocument · card background mode', () => {
   it('reports an invalid colour when the background mode is colour', () => {
     const prepared = prepareDocument(
       build((current) => {
-        current.cardBackground = { kind: 'color', colorHex: 'rojo' };
+        current.cardBackground = { kind: 'color', colorHex: 'rojo', imageOpacity: 1 };
       }),
     );
     expect(

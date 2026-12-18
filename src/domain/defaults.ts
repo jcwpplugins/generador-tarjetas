@@ -18,6 +18,7 @@ export const DEFAULT_CARD: CardSize = { widthMm: 50, heightMm: 70 };
 export const DEFAULT_CARD_BACKGROUND: CardBackground = {
   kind: 'image',
   colorHex: '#ffffff',
+  imageOpacity: 1,
 };
 
 export const DEFAULT_PRINT: PrintSettings = {

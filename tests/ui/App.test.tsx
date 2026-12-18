@@ -1087,6 +1087,97 @@ describe('application interface', () => {
     });
   });
 
+  it('sets the background image opacity from the Fondo panel', async () => {
+    vi.mocked(readImageFile).mockResolvedValueOnce({
+      dataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+      mimeType: 'image/png',
+      widthPx: 100,
+      heightPx: 100,
+      fileName: 'fondo.png',
+      sizeBytes: 10,
+    });
+    const { container } = await renderApp();
+    await openStep('Fondo');
+    const input = document.querySelector(
+      '.properties-body input[type="file"]',
+    ) as HTMLInputElement;
+    expect(input).not.toBeNull();
+    fireEvent.change(input, {
+      target: { files: [new File(['x'], 'fondo.png', { type: 'image/png' })] },
+    });
+
+    const slider = await screen.findByRole('slider', {
+      name: /Opacidad de la imagen de fondo/i,
+    });
+    expect(slider).toHaveValue('100');
+
+    fireEvent.change(slider, { target: { value: '40' } });
+
+    expect(slider).toHaveValue('40');
+    await waitFor(() => {
+      const opacities = Array.from(
+        container.querySelectorAll('.card-editor-svg image'),
+      ).map((node) => node.getAttribute('opacity'));
+      expect(opacities).toContain('0.4');
+    });
+  });
+
+  it('saves a design, lists it on reload and reopens it for editing', async () => {
+    const first = await renderApp();
+    const user = userEvent.setup();
+
+    await openStep('Nombres');
+    fireEvent.change(
+      screen.getByRole('textbox', { name: /Lista de nombres/i }),
+      { target: { value: 'Ana\nLuis' } },
+    );
+    await user.click(screen.getByRole('button', { name: 'Guardar el diseño' }));
+    await waitFor(() => {
+      expect(screen.getByRole('status')).toHaveTextContent('Diseño guardado');
+    });
+    first.unmount();
+
+    render(<App />);
+    const list = await screen.findByRole('list', { name: 'Diseños guardados' });
+    expect(list).toBeInTheDocument();
+    expect(list.querySelectorAll('.design-thumb svg')).toHaveLength(1);
+    expect(
+      screen.getByRole('button', { name: 'Editar el diseño Diseño 1' }),
+    ).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole('button', { name: 'Editar el diseño Diseño 1' }),
+    );
+    await screen.findByRole('button', { name: 'Generar vista previa' });
+    await openStep('Nombres');
+    expect(
+      screen.getByRole('textbox', { name: /Lista de nombres/i }),
+    ).toHaveValue('Ana\nLuis');
+  });
+
+  it('creates a new design from the list and returns to it', async () => {
+    const first = await renderApp();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Guardar el diseño' }));
+    await waitFor(() => {
+      expect(screen.getByRole('status')).toHaveTextContent('Diseño guardado');
+    });
+    first.unmount();
+
+    render(<App />);
+    await screen.findByRole('list', { name: 'Diseños guardados' });
+    await user.click(
+      screen.getByRole('button', { name: 'Crear un nuevo diseño' }),
+    );
+    await screen.findByRole('button', { name: 'Generar vista previa' });
+
+    await user.click(
+      screen.getByRole('button', { name: 'Volver a la lista de diseños' }),
+    );
+    const list = await screen.findByRole('list', { name: 'Diseños guardados' });
+    expect(list.querySelectorAll('.design-card')).toHaveLength(2);
+  });
+
   it('persists added layers after a reload', async () => {
     const first = await renderApp();
     await openStep('Elementos');

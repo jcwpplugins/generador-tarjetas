@@ -723,6 +723,7 @@ export function CardEditor({
                 y={0}
                 width={card.widthMm}
                 height={card.heightMm}
+                opacity={config.cardBackground.imageOpacity}
                 preserveAspectRatio={`xMidYMid ${imageFit}`}
               />
             ) : null}

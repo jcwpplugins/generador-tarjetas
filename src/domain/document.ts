@@ -73,6 +73,18 @@ export function prepareDocument(
       'cardBackground.colorHex',
       'El color de fondo no es un valor hexadecimal válido.',
     );
+  } else if (
+    !Number.isFinite(background.imageOpacity) ||
+    background.imageOpacity < 0 ||
+    background.imageOpacity > 1
+  ) {
+    issue(
+      issues,
+      'error',
+      'card-background-invalid',
+      'cardBackground.imageOpacity',
+      'La transparencia de la imagen de fondo debe estar entre 0 % y 100 %.',
+    );
   }
 
   // Image (only required while the background mode is 'image') --------------

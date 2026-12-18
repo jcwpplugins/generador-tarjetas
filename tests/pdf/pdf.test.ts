@@ -346,6 +346,49 @@ describe('PDF export', () => {
     expect(box!.count).toBeGreaterThan(100);
   });
 
+  it('applies the background image opacity in the exported PDF', async () => {
+    const build = (imageOpacity: number) =>
+      buildPdf(
+        makeConfig((current) => {
+          magenta(current);
+          current.card = { widthMm: 60, heightMm: 60 };
+          current.namesText = 'Ana';
+          current.cardBackground = { kind: 'image', colorHex: '#ffffff', imageOpacity };
+        }),
+      );
+
+    const opaque = await build(1);
+    const faded = await build(0.5);
+    const hidden = await build(0);
+    const card = opaque.prepared.pages[0][0];
+
+    const meanGreen = async (bytes: Uint8Array) => {
+      const pixels = await renderPage(await openPdf(bytes), 1, 3);
+      const pxPerMm = pixels.scale * MM_TO_PT;
+      let total = 0;
+      let count = 0;
+      for (let yMm = card.rect.y + 2; yMm < card.rect.y + card.rect.height - 2; yMm += 1) {
+        for (let xMm = card.rect.x + 2; xMm < card.rect.x + card.rect.width - 2; xMm += 1) {
+          const x = Math.floor(xMm * pxPerMm);
+          const y = Math.floor(yMm * pxPerMm);
+          total += pixels.data[(y * pixels.width + x) * 4 + 1];
+          count += 1;
+        }
+      }
+      return total / count;
+    };
+
+    const solidGreen = await meanGreen(opaque.bytes);
+    const fadedGreen = await meanGreen(faded.bytes);
+    const hiddenGreen = await meanGreen(hidden.bytes);
+
+    // Lowering the opacity lets more of the white card through, so the average
+    // green channel rises monotonically until the image is fully hidden.
+    expect(fadedGreen).toBeGreaterThan(solidGreen);
+    expect(hiddenGreen).toBeGreaterThan(fadedGreen);
+    expect(hiddenGreen).toBeGreaterThan(250);
+  });
+
   it('uses the auto-fitted size and keeps a long name inside the card width', async () => {
     const longName = 'Nombre'.repeat(20);
     const { prepared, bytes } = await buildPdf(
@@ -523,7 +566,7 @@ describe('PDF export', () => {
   it('draws the optional initial layer separately from the name', async () => {
     const config = makeConfig((current) => {
       magenta(current);
-      current.cardBackground = { kind: 'color', colorHex: '#ffffff' };
+      current.cardBackground = { kind: 'color', colorHex: '#ffffff', imageOpacity: 1 };
       current.card = { widthMm: 60, heightMm: 60 };
       current.namesText = 'Ana';
       current.template.fontSizePt = 10;
@@ -576,7 +619,7 @@ describe('PDF export', () => {
   it('centres the initial layer ink of different letters on every card', async () => {
     const config = makeConfig((current) => {
       current.image = null;
-      current.cardBackground = { kind: 'color', colorHex: '#ffffff' };
+      current.cardBackground = { kind: 'color', colorHex: '#ffffff', imageOpacity: 1 };
       current.card = { widthMm: 60, heightMm: 60 };
       current.namesText = 'Carla\nJulia\nInés';
       current.showName = false;
@@ -630,7 +673,7 @@ describe('PDF export', () => {
     const magentaPng = solidPng('#ff00ff');
     const imageConfig = makeConfig((current) => {
       current.image = null;
-      current.cardBackground = { kind: 'color', colorHex: '#ffffff' };
+      current.cardBackground = { kind: 'color', colorHex: '#ffffff', imageOpacity: 1 };
       current.card = { widthMm: 60, heightMm: 60 };
       current.namesText = 'Ana';
       current.showName = false;
@@ -674,7 +717,7 @@ describe('PDF export', () => {
 
     const textConfig = makeConfig((current) => {
       current.image = null;
-      current.cardBackground = { kind: 'color', colorHex: '#ffffff' };
+      current.cardBackground = { kind: 'color', colorHex: '#ffffff', imageOpacity: 1 };
       current.card = { widthMm: 60, heightMm: 60 };
       current.namesText = 'Ana';
       current.showName = false;
@@ -722,7 +765,7 @@ describe('PDF export', () => {
     const config = makeConfig((current) => {
       magenta(current);
       current.image = null;
-      current.cardBackground = { kind: 'color', colorHex: '#ffffff' };
+      current.cardBackground = { kind: 'color', colorHex: '#ffffff', imageOpacity: 1 };
       current.card = { widthMm: 60, heightMm: 60 };
       current.namesText = 'Ana';
       current.template.fontSizePt = 10;
@@ -771,7 +814,7 @@ describe('PDF export', () => {
     const config = makeConfig((current) => {
       magenta(current);
       current.image = null;
-      current.cardBackground = { kind: 'color', colorHex: '#ffffff' };
+      current.cardBackground = { kind: 'color', colorHex: '#ffffff', imageOpacity: 1 };
       current.card = { widthMm: 60, heightMm: 60 };
       current.namesText = 'Ana';
       current.template.fontSizePt = 24;
@@ -802,7 +845,7 @@ describe('PDF export', () => {
       makeConfig((current) => {
         magenta(current);
         current.image = null;
-        current.cardBackground = { kind: 'color', colorHex: '#ffffff' };
+        current.cardBackground = { kind: 'color', colorHex: '#ffffff', imageOpacity: 1 };
         current.card = { widthMm: 60, heightMm: 60 };
         current.namesText = 'Ana';
         current.template.fontSizePt = 24;
@@ -860,7 +903,7 @@ describe('PDF export', () => {
     const config = makeConfig((current) => {
       magenta(current);
       current.image = null;
-      current.cardBackground = { kind: 'color', colorHex: '#ffffff' };
+      current.cardBackground = { kind: 'color', colorHex: '#ffffff', imageOpacity: 1 };
       current.card = { widthMm: 60, heightMm: 60 };
       current.namesText = 'Ana';
       current.template.family = 'times-new-roman';
@@ -1010,7 +1053,7 @@ describe('PDF export', () => {
     const magentaPng = solidPng('#ff00ff');
     const config = makeConfig((current) => {
       current.image = null;
-      current.cardBackground = { kind: 'color', colorHex: '#ffffff' };
+      current.cardBackground = { kind: 'color', colorHex: '#ffffff', imageOpacity: 1 };
       current.card = { widthMm: 60, heightMm: 60 };
       current.namesText = 'Ana';
       current.template.fontSizePt = 6;
@@ -1049,7 +1092,7 @@ describe('PDF export', () => {
     const magentaPng = solidPng('#ff00ff');
     const config = makeConfig((current) => {
       current.image = null;
-      current.cardBackground = { kind: 'color', colorHex: '#ffffff' };
+      current.cardBackground = { kind: 'color', colorHex: '#ffffff', imageOpacity: 1 };
       current.card = { widthMm: 60, heightMm: 60 };
       current.namesText = 'Ana';
       current.template.fontSizePt = 6;
@@ -1086,7 +1129,7 @@ describe('PDF export', () => {
   it('paints a solid card background without requiring an image', async () => {
     const config = createDefaultConfig();
     config.image = null;
-    config.cardBackground = { kind: 'color', colorHex: '#00ff00' };
+    config.cardBackground = { kind: 'color', colorHex: '#00ff00', imageOpacity: 1 };
     config.namesText = 'Ana';
     config.card = { widthMm: 60, heightMm: 60 };
     config.template.color = '#ff00ff';
