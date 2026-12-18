@@ -6,6 +6,8 @@ import {
   ChevronUp,
   ClipboardCheck,
   Download,
+  Eye,
+  EyeOff,
   Image as ImageIcon,
   Layers,
   Loader2,
@@ -121,6 +123,7 @@ export interface PropertiesPanelProps {
   onRemoveImage: () => void;
   onAddImage: (file: File) => void;
   onRemoveLayer: (id: string) => void;
+  onToggleVisibility: (id: string) => void;
   onPatchConfig: (patch: Partial<AppConfig>) => void;
   onPatchCard: (patch: Partial<CardSize>) => void;
   onPatchPrint: (patch: Partial<PrintSettings>) => void;
@@ -213,6 +216,7 @@ export function PropertiesPanel({
   onRemoveImage,
   onAddImage,
   onRemoveLayer,
+  onToggleVisibility,
   onPatchConfig,
   onPatchCard,
   onPatchPrint,
@@ -244,11 +248,6 @@ export function PropertiesPanel({
   // on top of the card. `elementOrder` itself is stored back-to-front.
   const displayElements = [...resolveElementOrder(config)]
     .reverse()
-    .filter(
-      (id) =>
-        (id !== NAME_ELEMENT_ID || config.showName) &&
-        (id !== INITIAL_LAYER_ID || config.showInitial),
-    )
     .map((id) => {
       if (id === NAME_ELEMENT_ID) {
         return {
@@ -257,6 +256,8 @@ export function PropertiesPanel({
           moveLabel: 'Nombre',
           icon: <Users size={14} />,
           meta: prepared.names[0] ?? 'María',
+          hidden: !config.showName,
+          onToggle: () => onToggleShowName(!config.showName),
           removeLabel: null as string | null,
           onRemove: null as (() => void) | null,
         };
@@ -268,6 +269,8 @@ export function PropertiesPanel({
           moveLabel: 'Inicial de nombre',
           icon: <CaseSensitive size={14} />,
           meta: firstLetter(prepared.names[0] ?? 'María'),
+          hidden: !config.showInitial,
+          onToggle: () => onToggleInitialLayer(!config.showInitial),
           removeLabel: 'Quitar Inicial de nombre',
           onRemove: () => onRemoveLayer(INITIAL_LAYER_ID),
         };
@@ -281,6 +284,8 @@ export function PropertiesPanel({
           moveLabel: `texto ${textLabel}`,
           icon: <Type size={14} />,
           meta: textLabel,
+          hidden: textLayer.visible === false,
+          onToggle: () => onToggleVisibility(textLayer.id),
           removeLabel: `Quitar texto ${textLayer.text || 'vacío'}`,
           onRemove: () => onRemoveLayer(textLayer.id),
         };
@@ -295,6 +300,8 @@ export function PropertiesPanel({
           moveLabel: `imagen ${number}`,
           icon: <ImageIcon size={14} />,
           meta: `${Math.round(imageLayer.widthMm)} × ${Math.round(imageLayer.heightMm)} mm`,
+          hidden: imageLayer.visible === false,
+          onToggle: () => onToggleVisibility(imageLayer.id),
           removeLabel: `Quitar imagen ${number}`,
           onRemove: () => onRemoveLayer(imageLayer.id),
         };
@@ -683,7 +690,7 @@ export function PropertiesPanel({
                         role="listitem"
                         className={`element-row${
                           selectedId === entry.id ? ' is-selected' : ''
-                        }`}
+                        }${entry.hidden ? ' is-hidden' : ''}`}
                         onClick={() => onSelect(entry.id)}
                       >
                         {entry.icon}
@@ -712,6 +719,25 @@ export function PropertiesPanel({
                           <ChevronDown size={13} />
                         </button>
                       </div>
+                      {entry.onToggle ? (
+                        <button
+                          type="button"
+                          className={`element-hide${entry.hidden ? ' is-off' : ''}`}
+                          aria-label={
+                            entry.hidden
+                              ? `Mostrar ${entry.moveLabel}`
+                              : `Ocultar ${entry.moveLabel}`
+                          }
+                          title={entry.hidden ? 'Mostrar' : 'Ocultar'}
+                          onClick={entry.onToggle}
+                        >
+                          {entry.hidden ? (
+                            <EyeOff size={13} />
+                          ) : (
+                            <Eye size={13} />
+                          )}
+                        </button>
+                      ) : null}
                       {entry.onRemove ? (
                         <button
                           type="button"

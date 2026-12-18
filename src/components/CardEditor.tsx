@@ -153,6 +153,7 @@ export function CardEditor({
   onAddText,
   onAddImage,
   onRemoveLayer,
+  onToggleVisibility,
   onResetTemplate,
 }: {
   config: AppConfig;
@@ -169,6 +170,7 @@ export function CardEditor({
   onAddText: () => void;
   onAddImage: (file: File) => void;
   onRemoveLayer: (id: string) => void;
+  onToggleVisibility: (id: string) => void;
   onResetTemplate: () => void;
 }) {
   const rawId = useId();
@@ -667,6 +669,7 @@ export function CardEditor({
             onPatchTextLayer={onTextLayerChange}
             onPatchImageLayer={onImageLayerChange}
             onRemoveLayer={onRemoveLayer}
+            onToggleVisibility={onToggleVisibility}
             onResetTemplate={onResetTemplate}
           />
         </div>
@@ -783,6 +786,7 @@ export function CardEditor({
             }
             const textLayer = config.extraTexts.find((layer) => layer.id === id);
             if (textLayer) {
+              if (textLayer.visible === false) return null;
               const style = layerTextStyle(textLayer);
               const position = textLayerPosition(textLayer, textLayer.text);
               const transform =
@@ -813,7 +817,7 @@ export function CardEditor({
               );
             }
             const layer = config.extraImages.find((entry) => entry.id === id);
-            if (!layer) return null;
+            if (!layer || layer.visible === false) return null;
             const position = resolveImageLayerPosition(layer, card);
             const centerX = position.xMm + layer.widthMm / 2;
             const centerY = position.yMm + layer.heightMm / 2;
@@ -1005,6 +1009,7 @@ export function CardEditor({
             }
             const textLayer = config.extraTexts.find((layer) => layer.id === id);
             if (textLayer) {
+              if (textLayer.visible === false) return null;
               const selected = selectedId === textLayer.id;
               const position = textLayerPosition(textLayer, textLayer.text);
               const box = textLayerBoxMm(
@@ -1075,7 +1080,7 @@ export function CardEditor({
               );
             }
             const layer = config.extraImages.find((entry) => entry.id === id);
-            if (!layer) return null;
+            if (!layer || layer.visible === false) return null;
             const selected = selectedId === layer.id;
             const position = resolveImageLayerPosition(layer, card);
             const centerX = position.xMm + layer.widthMm / 2;

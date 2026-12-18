@@ -192,6 +192,7 @@ function sanitizeTextLayer(raw: unknown): TextLayer | null {
     xMm: clampNumber(raw.xMm, 0, -1000, 1000),
     yMm: clampNumber(raw.yMm, 0, -1000, 1000),
     opacity: clampNumber(raw.opacity, 1, 0, 1),
+    ...(raw.visible === false ? { visible: false } : {}),
     centerX: bool(raw.centerX, false),
     centerY: bool(raw.centerY, false),
   };
@@ -227,6 +228,7 @@ function sanitizeImageLayer(raw: unknown): ImageLayer | null {
     flipX: raw.flipX === true,
     flipY: raw.flipY === true,
     opacity: clampNumber(raw.opacity, 1, 0, 1),
+    ...(raw.visible === false ? { visible: false } : {}),
     centerX: bool(raw.centerX, false),
     centerY: bool(raw.centerY, false),
   };

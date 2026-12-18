@@ -963,6 +963,34 @@ p {
   color: #dc2626;
 }
 
+.element-hide {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  color: #55657b;
+  cursor: pointer;
+}
+
+.element-hide:hover {
+  border-color: #cbd5e1;
+  background: #f8fafc;
+  color: var(--ink);
+}
+
+.element-hide.is-off {
+  border-color: #e2e8f0;
+  background: #f1f5f9;
+  color: #94a3b8;
+}
+
+.element-row.is-hidden {
+  opacity: 0.55;
+}
+
 .element-actions {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -2193,6 +2221,15 @@ p {
 
 .card-prop-btn.is-danger:hover {
   background: #fdeceb;
+}
+
+.card-prop-btn.is-off {
+  color: #94a3b8;
+}
+
+.card-prop-btn.is-off:hover {
+  background: #eef2f7;
+  color: var(--ink);
 }
 
 .card-prop-divider {

@@ -394,12 +394,10 @@ export default function App() {
     // position, rotation, opacity and stacking slot while hidden. Re-enabling
     // restores that same layer instead of copying the name's style again.
     if (!enabled) {
+      // Hiding only flips the flag: the layer keeps its selection, style,
+      // position and stacking slot, so the eye can bring it back and the
+      // element list still shows it.
       setConfig((current) => ({ ...current, showInitial: false }));
-      setSelectedId((current) => {
-        if (current !== INITIAL_LAYER_ID) return current;
-        restoreInitialSelection.current = true;
-        return null;
-      });
       return;
     }
 
@@ -436,13 +434,7 @@ export default function App() {
     // Visibility only: the template properties and the name's slot in the
     // element order stay untouched so re-enabling it restores the same design.
     setConfig((current) => ({ ...current, showName: enabled }));
-    if (!enabled) {
-      setSelectedId((current) => {
-        if (current !== NAME_ELEMENT_ID) return current;
-        restoreNameSelection.current = true;
-        return null;
-      });
-    } else {
+    if (enabled) {
       setSelectedId((current) => {
         if (current !== null || !restoreNameSelection.current) return current;
         restoreNameSelection.current = false;
@@ -482,6 +474,28 @@ export default function App() {
     setSelectedId((current) =>
       current === id ? (config.showName ? NAME_ELEMENT_ID : null) : current,
     );
+  }
+
+  function toggleLayerVisibility(id: string) {
+    // Hiding never discards the element: it keeps its style, position and
+    // stacking slot, so showing it again restores the exact same design.
+    if (id === NAME_ELEMENT_ID) {
+      toggleShowName(!config.showName);
+      return;
+    }
+    if (id === INITIAL_LAYER_ID) {
+      toggleInitialLayer(!config.showInitial);
+      return;
+    }
+    setConfig((current) => ({
+      ...current,
+      extraTexts: current.extraTexts.map((layer) =>
+        layer.id === id ? { ...layer, visible: layer.visible === false } : layer,
+      ),
+      extraImages: current.extraImages.map((layer) =>
+        layer.id === id ? { ...layer, visible: layer.visible === false } : layer,
+      ),
+    }));
   }
 
   function moveElement(id: string, delta: number) {
@@ -818,6 +832,7 @@ export default function App() {
                 onAddText={addTextLayer}
                 onAddImage={addImageLayer}
                 onRemoveLayer={removeLayer}
+                onToggleVisibility={toggleLayerVisibility}
                 onResetTemplate={resetTemplate}
               />
               <div className="inheritance-note">
@@ -1025,6 +1040,7 @@ export default function App() {
           onRemoveImage={handleRemoveImage}
           onAddImage={addImageLayer}
           onRemoveLayer={removeLayer}
+          onToggleVisibility={toggleLayerVisibility}
           onPatchConfig={patchConfig}
           onPatchCard={patchCard}
           onPatchPrint={patchPrint}

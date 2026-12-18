@@ -119,6 +119,11 @@ export interface TextLayer {
   yMm: number;
   /** 0 = invisible, 1 = opaque. */
   opacity: number;
+  /**
+   * When false the layer keeps its style, position and stacking slot but is
+   * not drawn. Missing means visible, so older payloads stay unchanged.
+   */
+  visible?: boolean;
   /** Keeps the layer centred horizontally in the card. */
   centerX?: boolean;
   /** Keeps the layer centred vertically in the card. */
@@ -147,6 +152,11 @@ export interface ImageLayer {
   flipY: boolean;
   /** 0 = invisible, 1 = opaque. */
   opacity: number;
+  /**
+   * When false the layer keeps its size, position and stacking slot but is
+   * not drawn. Missing means visible, so older payloads stay unchanged.
+   */
+  visible?: boolean;
   /** Keeps the image centred horizontally in the card. */
   centerX?: boolean;
   /** Keeps the image centred vertically in the card. */

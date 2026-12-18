@@ -561,6 +561,75 @@ describe('application interface', () => {
     });
   });
 
+  it('hides a text layer with the eye and restores it without losing it', async () => {
+    const { container } = await renderApp();
+    await openStep('Elementos');
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole('button', { name: /Añadir texto/i }));
+    await openProp('Contenido');
+    fireEvent.change(screen.getByRole('textbox', { name: 'Contenido' }), {
+      target: { value: 'Hola' },
+    });
+    await waitFor(() => {
+      expect(
+        Array.from(
+          container.querySelectorAll('.page-sheet .page-svg text'),
+        ).filter((node) => node.textContent === 'Hola'),
+      ).toHaveLength(10);
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Ocultar elemento' }));
+    await waitFor(() => {
+      expect(
+        Array.from(
+          container.querySelectorAll('.page-sheet .page-svg text'),
+        ).some((node) => node.textContent === 'Hola'),
+      ).toBe(false);
+    });
+    expect(
+      screen.getByRole('button', { name: 'Mostrar elemento' }),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Mostrar elemento' }));
+    await waitFor(() => {
+      expect(
+        Array.from(
+          container.querySelectorAll('.page-sheet .page-svg text'),
+        ).filter((node) => node.textContent === 'Hola'),
+      ).toHaveLength(10);
+    });
+  });
+
+  it('keeps the name listed and selected while the eye hides it', async () => {
+    const { container } = await renderApp();
+    await openStep('Elementos');
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole('button', { name: 'Ocultar elemento' }));
+    await waitFor(() => {
+      expect(pageNames(container)).toHaveLength(0);
+    });
+
+    const list = screen.getByRole('list', { name: 'Elementos de la tarjeta' });
+    const nameRow = Array.from(list.querySelectorAll('[role="listitem"]')).find(
+      (node) => node.textContent?.includes('Nombre'),
+    );
+    expect(nameRow).toBeTruthy();
+    expect(nameRow).toHaveClass('is-hidden');
+    const listEye = nameRow!.parentElement?.querySelector('.element-hide');
+    expect(listEye).toHaveClass('is-off');
+    expect(listEye?.querySelector('svg')).toHaveClass('lucide-eye-off');
+    expect(
+      screen.getByRole('toolbar', { name: 'Propiedades del elemento' }),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Mostrar elemento' }));
+    await waitFor(() => {
+      expect(pageNames(container).length).toBeGreaterThan(0);
+    });
+  });
+
   it('moves the selected text layer with the arrow keys', async () => {
     const { container } = await renderApp();
     await openStep('Elementos');
@@ -1210,7 +1279,11 @@ describe('application interface', () => {
     const hiddenList = screen.getByRole('list', {
       name: 'Elementos de la tarjeta',
     });
-    expect(hiddenList.textContent).not.toContain('Inicial de nombre');
+    const hiddenInitialRow = Array.from(
+      hiddenList.querySelectorAll('[role="listitem"]'),
+    ).find((node) => node.textContent?.includes('Inicial de nombre'));
+    expect(hiddenInitialRow).toBeTruthy();
+    expect(hiddenInitialRow).toHaveClass('is-hidden');
 
     await openStep('Nombres');
     await user.click(
@@ -1356,7 +1429,11 @@ describe('application interface', () => {
     const hiddenList = screen.getByRole('list', {
       name: 'Elementos de la tarjeta',
     });
-    expect(hiddenList.textContent).not.toContain('Nombre');
+    const hiddenNameRow = Array.from(
+      hiddenList.querySelectorAll('[role="listitem"]'),
+    ).find((node) => node.textContent?.includes('Nombre'));
+    expect(hiddenNameRow).toBeTruthy();
+    expect(hiddenNameRow).toHaveClass('is-hidden');
 
     await openStep('Nombres');
     await user.click(

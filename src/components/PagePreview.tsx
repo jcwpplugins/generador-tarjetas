@@ -216,6 +216,7 @@ export function PagePreview({
                 (layer) => layer.id === id,
               );
               if (layerImage) {
+                if (layerImage.visible === false) return null;
                 const imagePosition = prepared.layerPositions[layerImage.id] ?? {
                   xMm: layerImage.xMm,
                   yMm: layerImage.yMm,
@@ -251,6 +252,7 @@ export function PagePreview({
               }
               const layerText = card.extraTexts.find((layer) => layer.id === id);
               if (!layerText) return null;
+              if (layerText.visible === false) return null;
               const textPosition = prepared.layerPositions[layerText.id] ?? {
                 xMm: layerText.xMm,
                 yMm: layerText.yMm,

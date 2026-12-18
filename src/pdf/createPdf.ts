@@ -383,7 +383,7 @@ export async function createCardPdf({
         if (imageIndex !== undefined) {
           const layer = card.extraImages.find((entry) => entry.id === id);
           const embedded = embeddedLayers[imageIndex];
-          if (!layer || !embedded) continue;
+          if (!layer || !embedded || layer.visible === false) continue;
           const imagePosition = prepared.layerPositions[layer.id] ?? {
             xMm: layer.xMm,
             yMm: layer.yMm,
@@ -411,7 +411,8 @@ export async function createCardPdf({
           continue;
         }
         const layer = card.extraTexts.find((entry) => entry.id === id);
-        if (!layer || layer.text.trim().length === 0) continue;
+        if (!layer || layer.visible === false) continue;
+        if (layer.text.trim().length === 0) continue;
         const fontForLayer = layerFont(layer);
         const layerOutline = textOutlinePath(fontForLayer, layer.text);
         if (!layerOutline) continue;

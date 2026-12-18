@@ -4,6 +4,8 @@ import {
   Bold,
   CaseSensitive,
   Droplet,
+  Eye,
+  EyeOff,
   FlipHorizontal,
   FlipVertical,
   Italic,
@@ -171,6 +173,7 @@ export interface ElementPropertiesProps {
   onPatchTextLayer: (id: string, patch: Partial<TextLayer>) => void;
   onPatchImageLayer: (id: string, patch: Partial<ImageLayer>) => void;
   onRemoveLayer: (id: string) => void;
+  onToggleVisibility: (id: string) => void;
   onResetTemplate: () => void;
 }
 
@@ -189,21 +192,32 @@ export function ElementProperties({
   onPatchTextLayer,
   onPatchImageLayer,
   onRemoveLayer,
+  onToggleVisibility,
   onResetTemplate,
 }: ElementPropertiesProps) {
-  const isInitial = config.showInitial && selectedId === INITIAL_LAYER_ID;
+  const isInitial =
+    selectedId === INITIAL_LAYER_ID && config.initialLayer !== null;
   const textLayer = isInitial
     ? config.initialLayer
     : config.extraTexts.find((layer) => layer.id === selectedId) ?? null;
   const imageLayer =
     config.extraImages.find((layer) => layer.id === selectedId) ?? null;
-  const isName = config.showName && selectedId === NAME_ELEMENT_ID;
+  const isName = selectedId === NAME_ELEMENT_ID;
   const textLayerText = isInitial ? sampleInitialText : textLayer?.text ?? '';
   const textLayerFontMetrics = textLayer
     ? layerMetrics[fontKey(textLayer.fontFamily, textLayer.bold, textLayer.italic)] ??
       null
     : null;
   const isImage = imageLayer !== null;
+  const hidden = isName
+    ? !config.showName
+    : isInitial
+      ? !config.showInitial
+      : imageLayer
+        ? imageLayer.visible === false
+        : textLayer
+          ? textLayer.visible === false
+          : false;
   const rail = isImage ? IMAGE_PROPS : TEXT_PROPS;
   const [activeProp, setActiveProp] = useState<PropId>(
     isImage ? 'opacidad' : 'fuente',
@@ -720,6 +734,16 @@ export function ElementProperties({
           </button>
         ))}
         <span className="card-prop-divider" />
+        <button
+          type="button"
+          className={`card-prop-btn${hidden ? ' is-off' : ''}`}
+          aria-pressed={!hidden}
+          aria-label={hidden ? 'Mostrar elemento' : 'Ocultar elemento'}
+          title={hidden ? 'Mostrar elemento' : 'Ocultar elemento'}
+          onClick={() => onToggleVisibility(selectedId)}
+        >
+          {hidden ? <EyeOff size={16} /> : <Eye size={16} />}
+        </button>
         <button
           type="button"
           className="card-prop-btn is-danger"
