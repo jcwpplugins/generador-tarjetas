@@ -1,11 +1,12 @@
 # Bundled fonts
 
-The app self-hosts the 18 Google Fonts families requested in
+The app self-hosts the 19 Google Fonts families requested in
 `index.html` (Inter, Montserrat, Fredoka, Anton SC, Bowlby One, Bowlby One SC,
 Cherry Bomb One, Chicle, Fruktur, Kavoon, Knewave, Londrina Solid, Luckiest Guy,
-Rubik Spray Paint, Staatliches, Pacifico, Bellarina and Photograph Signature)
-plus Times New Roman as TTF files in `google/`. Bellarina ships as OTF
-(`bellarina-400-normal.otf`) because that is the cut Google Fonts publishes.
+Rubik Spray Paint, Staatliches, Pacifico, Bellarina, Photograph Signature and
+Amarillo) plus Times New Roman as TTF files in `google/`. Bellarina and Amarillo
+ship as OTF (`bellarina-400-normal.otf`, `amarillo-400-normal.otf`) because that
+is the cut Google Fonts publishes.
 
 Self-hosting is intentional:
 
@@ -37,7 +38,7 @@ check that your Times New Roman licence covers bundling those files.
 The name is drawn as vector outlines taken from the same TTF the preview uses, so
 no font program is embedded. pdf-lib corrupts the PDF for several families (Anton
 SC, Pacifico, Inter) both when embedding the whole font and when subsetting it.
-Outlines keep the export identical to the preview for all 19 families, at the cost
+Outlines keep the export identical to the preview for all 20 families, at the cost
 of non-selectable text.
 
 ## Regenerating
@@ -49,8 +50,9 @@ node scripts/download-google-fonts.mjs
 The script downloads the TTF cuts from the Google Fonts CSS API. `Kavoon` is the
 one exception: the CSS API file produced invalid glyph metrics in `pdf-lib`, so
 `kavoon-400-normal.ttf` is taken from the `google/fonts` repository instead.
-`bellarina-400-normal.otf` and `photograph-signature-400-normal.ttf` were added
-by hand and are not produced by the script; keep them when regenerating.
+`bellarina-400-normal.otf`, `amarillo-400-normal.otf` and
+`photograph-signature-400-normal.ttf` were added by hand and are not produced by
+the script; keep them when regenerating.
 
 ## Licences
 

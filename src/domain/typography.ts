@@ -282,6 +282,20 @@ export const FONT_CATALOG: Record<FontFamily, FontDefinition> = {
     supportsItalic: false,
     fallbackAverageWidth: 0.34,
   },
+  amarillo: {
+    label: 'Amarillo',
+    cssName: 'Tarjetas Amarillo',
+    category: 'Script',
+    files: {
+      regular: 'amarillo-400-normal.otf',
+      bold: 'amarillo-400-normal.otf',
+      italic: 'amarillo-400-normal.otf',
+      bolditalic: 'amarillo-400-normal.otf',
+    },
+    supportsBold: false,
+    supportsItalic: false,
+    fallbackAverageWidth: 0.6,
+  },
   'times-new-roman': {
     label: 'Times New Roman',
     cssName: 'Tarjetas Times New Roman',

@@ -426,6 +426,16 @@ describe('colours and fonts', () => {
     expect(fontAssetPath('photograph-signature', true, true)).toBe(
       '/fonts/google/photograph-signature-400-normal.ttf',
     );
-    expect(FONT_FAMILIES).toHaveLength(19);
+    expect(FONT_CATALOG.amarillo).toMatchObject({
+      label: 'Amarillo',
+      cssName: 'Tarjetas Amarillo',
+      category: 'Script',
+      supportsBold: false,
+      supportsItalic: false,
+    });
+    expect(fontAssetPath('amarillo', false, false)).toBe(
+      '/fonts/google/amarillo-400-normal.otf',
+    );
+    expect(FONT_FAMILIES).toHaveLength(20);
   });
 });
