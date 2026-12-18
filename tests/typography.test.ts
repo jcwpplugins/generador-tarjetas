@@ -436,6 +436,16 @@ describe('colours and fonts', () => {
     expect(fontAssetPath('amarillo', false, false)).toBe(
       '/fonts/google/amarillo-400-normal.otf',
     );
-    expect(FONT_FAMILIES).toHaveLength(20);
+    expect(FONT_CATALOG.charline).toMatchObject({
+      label: 'Charline',
+      cssName: 'Tarjetas Charline',
+      category: 'Script',
+      supportsBold: false,
+      supportsItalic: false,
+    });
+    expect(fontAssetPath('charline', true, true)).toBe(
+      '/fonts/google/charline-400-normal.otf',
+    );
+    expect(FONT_FAMILIES).toHaveLength(21);
   });
 });

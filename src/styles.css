@@ -190,6 +190,14 @@
 }
 
 @font-face {
+  font-family: 'Tarjetas Charline';
+  src: url('/fonts/google/charline-400-normal.otf') format('opentype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
   font-family: 'Tarjetas Times New Roman';
   src: url('/fonts/google/times-new-roman-400-normal.ttf') format('truetype');
   font-weight: 400;

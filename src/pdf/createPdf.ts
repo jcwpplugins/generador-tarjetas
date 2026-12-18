@@ -189,7 +189,7 @@ export interface CreatePdfInput {
  * corrompe el PDF con varias familias (Anton SC, Pacifico, Inter) tanto al
  * incrustar la fuente completa como al generar un subconjunto, y el resultado
  * dejaba de coincidir con la vista previa. Con contornos el resultado es
- * idéntico para las 20 familias y sigue siendo vectorial.
+ * idéntico para las 21 familias y sigue siendo vectorial.
  */
 export async function createCardPdf({
   document: prepared,

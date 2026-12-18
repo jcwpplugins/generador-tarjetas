@@ -296,6 +296,20 @@ export const FONT_CATALOG: Record<FontFamily, FontDefinition> = {
     supportsItalic: false,
     fallbackAverageWidth: 0.6,
   },
+  charline: {
+    label: 'Charline',
+    cssName: 'Tarjetas Charline',
+    category: 'Script',
+    files: {
+      regular: 'charline-400-normal.otf',
+      bold: 'charline-400-normal.otf',
+      italic: 'charline-400-normal.otf',
+      bolditalic: 'charline-400-normal.otf',
+    },
+    supportsBold: false,
+    supportsItalic: false,
+    fallbackAverageWidth: 0.61,
+  },
   'times-new-roman': {
     label: 'Times New Roman',
     cssName: 'Tarjetas Times New Roman',

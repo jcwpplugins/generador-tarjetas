@@ -37,6 +37,7 @@ export const FONT_FAMILIES = [
   'bellarina',
   'photograph-signature',
   'amarillo',
+  'charline',
   'times-new-roman',
 ] as const;
 

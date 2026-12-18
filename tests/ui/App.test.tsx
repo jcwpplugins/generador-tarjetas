@@ -245,7 +245,7 @@ describe('application interface', () => {
     expect(listbox.style.position).toBe('fixed');
     expect(listbox.closest('.card-prop-pop')).toBeNull();
     const options = screen.getAllByRole('option');
-    expect(options).toHaveLength(20);
+    expect(options).toHaveLength(21);
     const pacifico = screen.getByRole('option', { name: 'Pacifico' });
     expect(
       pacifico.querySelector('.font-option-name')?.getAttribute('style'),
