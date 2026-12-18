@@ -48,6 +48,60 @@ export function imageFitRect(
   };
 }
 
+export interface RotatedTextBoxMm {
+  widthMm: number;
+  ascentMm: number;
+  descentMm: number;
+}
+
+/**
+ * Centre offset of a text box rotated around its baseline-left pivot
+ * `(0, 0)`. The unrotated box spans x = [0, width] and
+ * y = [-ascent, descent]. Subtracting this offset from the card centre gives
+ * the pivot position whose rotated visual box is centred in the card.
+ */
+export function rotateOffsetMm(
+  xMm: number,
+  yMm: number,
+  rotationDeg: number,
+): { dxMm: number; dyMm: number } {
+  const rad = (rotationDeg * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  return {
+    dxMm: xMm * cos - yMm * sin,
+    dyMm: xMm * sin + yMm * cos,
+  };
+}
+
+export function rotatedTextBoxCenterOffset(
+  box: RotatedTextBoxMm,
+  rotationDeg: number,
+): { dxMm: number; dyMm: number } {
+  const rad = (rotationDeg * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const corners: [number, number][] = [
+    [0, -box.ascentMm],
+    [box.widthMm, -box.ascentMm],
+    [box.widthMm, box.descentMm],
+    [0, box.descentMm],
+  ];
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const [x, y] of corners) {
+    const rx = x * cos - y * sin;
+    const ry = x * sin + y * cos;
+    minX = Math.min(minX, rx);
+    maxX = Math.max(maxX, rx);
+    minY = Math.min(minY, ry);
+    maxY = Math.max(maxY, ry);
+  }
+  return { dxMm: (minX + maxX) / 2, dyMm: (minY + maxY) / 2 };
+}
+
 export function rectsOverlap(a: Rect, b: Rect): boolean {
   return (
     a.x < b.x + b.width &&

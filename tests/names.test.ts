@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { countNames, parseNames } from '../src/domain/names';
+import { countNames, firstLetter, parseNames } from '../src/domain/names';
 
 describe('name list parsing', () => {
   it('trims names and ignores empty lines', () => {
@@ -54,5 +54,13 @@ describe('name list parsing', () => {
       '李小龙',
       'Даниил',
     ]);
+  });
+
+  it('extracts the first letter preserving accents and astral characters', () => {
+    expect(firstLetter('María')).toBe('M');
+    expect(firstLetter('  Ángel  ')).toBe('Á');
+    expect(firstLetter('李小龙')).toBe('李');
+    expect(firstLetter('🎉 Fiesta')).toBe('🎉');
+    expect(firstLetter('   ')).toBe('');
   });
 });

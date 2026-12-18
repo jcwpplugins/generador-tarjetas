@@ -288,6 +288,49 @@ no garantiza geometría física. La combinación cubre el recorrido completo.
   seleccionado y cierre correcto; el layout de escritorio no se pudo ver a ese
   ancho. No se ha hecho `git push`.
 
+## Revisión 10 — Visibilidad, inicial, orden, Times New Roman y centrado
+
+- **Hallazgo 1:** al ocultar y volver a mostrar el nombre o la inicial se perdían
+  propiedades y el orden de apilado, y la inicial volvía a copiar el estilo del
+  nombre.
+- **Resolución 1:** `showName` y `showInitial` solo controlan la visibilidad; la
+  plantilla, `initialLayer` y `elementOrder` se conservan. Quitar la inicial desde
+  su inspector sí elimina la capa y su posición en el orden. Las configuraciones
+  antiguas con `initialLayer` sin `showInitial` migran como visibles.
+- **Hallazgo 2:** solo se podían reordenar algunas capas o el orden no coincidía
+  entre editor, vista previa y PDF; la lista no incluía nombre ni inicial.
+- **Resolución 2:** `elementOrder: string[]` con IDs estables (`name`, `initial` y
+  los IDs de capas) gobierna la lista de **Elementos** y el orden de pintado de
+  atrás hacia delante en editor, vista previa y PDF. Los IDs nuevos se añaden al
+  final y los eliminados se ignoran al resolver.
+- **Hallazgo 3:** el marco de selección de la inicial usaba una estimación por
+  número de caracteres y no coincidía con la letra dibujada.
+- **Resolución 3:** `useLayerFontMetrics` carga las métricas de cada variante de
+  fuente del documento y `textLayerBoxMm` calcula la caja real (avance, ascenso y
+  descenso) alrededor de la línea base. La inicial se centra al crearse con el
+  ancho real de la primera letra.
+- **Hallazgo 4:** no había botones para centrar elementos en la tarjeta y una
+  rotación podía descentrar la caja visual.
+- **Resolución 4:** los desplegables de posición de nombre, inicial, texto e imagen
+  incluyen **Horizontal** y **Vertical**; `rotatedTextBoxCenterOffset` calcula el
+  desplazamiento del rectángulo girado y las imágenes se centran por su caja sin
+  rotar (su pivote es el centro).
+- **Hallazgo 5:** el centrado se aplicaba una sola vez y no quedaba reflejado como
+  estado activo; además la caja de avance/ascenso no centraba visualmente glifos con
+  bearings o descendentes distintos (`C`, `J`, `I`) y la inicial no se recalculaba
+  por tarjeta.
+- **Resolución 5:** flags opcionales persistentes `centerX`/`centerY` por elemento;
+  los botones exponen `aria-pressed` y clase activa; `resolveTextLayerPosition`,
+  `resolveImageLayerPosition` y `resolveText` recalculan la posición efectiva en
+  editor, vista previa, miniaturas y PDF. El centrado de textos e inicial usa la
+  caja de tinta real (`textBoundsUnits`/`measureTextInk`) por glifo y por tarjeta,
+  con fallback a las métricas de avance/ascenso si no hay límites de glifo. Mover
+  manualmente un eje (arrastre, teclado o X/Y) desactiva solo su flag.
+- **Tipografía:** se añade Times New Roman con cuatro cortes TTF reales (regular,
+  negrita, cursiva y negrita cursiva), con paridad en vista previa y PDF.
+- **Comprobado:** `npx tsc --noEmit` sin errores, **176 pruebas en 10 archivos** en
+  verde y `npm run build` limpio.
+
 ## Riesgos y mitigaciones
 
 | Riesgo | Mitigación |

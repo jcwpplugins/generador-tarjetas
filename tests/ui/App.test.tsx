@@ -37,7 +37,7 @@ async function renderApp() {
   return result;
 }
 
-async function openProp(label: string) {
+async function openProp(label: string | RegExp) {
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: label }));
 }
@@ -241,11 +241,15 @@ describe('application interface', () => {
 
     await user.click(trigger);
     const options = screen.getAllByRole('option');
-    expect(options).toHaveLength(16);
+    expect(options).toHaveLength(17);
     const pacifico = screen.getByRole('option', { name: 'Pacifico' });
     expect(
       pacifico.querySelector('.font-option-name')?.getAttribute('style'),
     ).toContain('Tarjetas Pacifico');
+    const times = screen.getByRole('option', { name: 'Times New Roman' });
+    expect(
+      times.querySelector('.font-option-name')?.getAttribute('style'),
+    ).toContain('Tarjetas Times New Roman');
     expect(
       screen.getByRole('option', { name: 'Bowlby One SC' })
         .querySelector('.font-option-name')
@@ -263,6 +267,31 @@ describe('application interface', () => {
       ).find((node) => node.textContent === 'María');
       expect(maria?.getAttribute('font-family')).toBe('Tarjetas Pacifico');
       expect(maria?.getAttribute('font-weight')).toBe('400');
+    });
+  });
+
+  it('previews Times New Roman with its real bold and italic cuts', async () => {
+    const { container } = await renderApp();
+    await openStep('Elementos');
+    const user = userEvent.setup();
+    await openProp('Fuente');
+    await user.click(screen.getByRole('button', { name: /Familia/ }));
+    await user.click(screen.getByRole('option', { name: 'Times New Roman' }));
+
+    expect(screen.getByRole('button', { name: 'Negrita' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Cursiva' })).toBeEnabled();
+    await user.click(screen.getByRole('button', { name: 'Negrita' }));
+    await user.click(screen.getByRole('button', { name: 'Cursiva' }));
+
+    await waitFor(() => {
+      const times = Array.from(
+        container.querySelectorAll('.page-sheet .page-svg text'),
+      ).find(
+        (node) =>
+          node.getAttribute('font-family') === 'Tarjetas Times New Roman',
+      );
+      expect(times?.getAttribute('font-weight')).toBe('700');
+      expect(times?.getAttribute('font-style')).toBe('italic');
     });
   });
 
@@ -1014,6 +1043,784 @@ describe('application interface', () => {
         second.container.querySelectorAll('.page-sheet .page-svg text'),
       ).some((node) => node.textContent === 'Hola'),
     ).toBe(true);
+  });
+
+  it('adds and removes the optional Inicial de nombre layer separately from the name', async () => {
+    const { container } = await renderApp();
+    await openStep('Nombres');
+    const textarea = screen.getByRole('textbox', { name: /Lista de nombres/i });
+    fireEvent.change(textarea, { target: { value: 'Ana\nLuis' } });
+
+    await waitFor(() => {
+      expect(pageNames(container)).toEqual(['Ana', 'Luis']);
+    });
+
+    const checkbox = screen.getByRole('checkbox', {
+      name: /Mostrar Inicial de nombre/i,
+    });
+    expect(checkbox).not.toBeChecked();
+
+    const user = userEvent.setup();
+    await user.click(checkbox);
+    expect(checkbox).toBeChecked();
+
+    await waitFor(() => {
+      const texts = pageNames(container);
+      expect(texts).toHaveLength(4);
+      expect(texts).toEqual(expect.arrayContaining(['Ana', 'Luis', 'A', 'L']));
+    });
+
+    await openStep('Elementos');
+    expect(screen.getAllByText('Inicial de nombre').length).toBeGreaterThan(0);
+
+    await openStep('Nombres');
+    await user.click(
+      screen.getByRole('checkbox', { name: /Mostrar Inicial de nombre/i }),
+    );
+    await waitFor(() => {
+      expect(pageNames(container)).toEqual(['Ana', 'Luis']);
+    });
+  });
+
+  it('keeps the initial layer own style, position and order when toggled off and on', async () => {
+    const { container } = await renderApp();
+    const user = userEvent.setup();
+    await openStep('Nombres');
+    fireEvent.change(
+      screen.getByRole('textbox', { name: /Lista de nombres/i }),
+      { target: { value: 'Ana\nLuis' } },
+    );
+    await waitFor(() => {
+      expect(pageNames(container)).toEqual(['Ana', 'Luis']);
+    });
+
+    await user.click(
+      screen.getByRole('checkbox', { name: /Mostrar Inicial de nombre/i }),
+    );
+    await waitFor(() => {
+      expect(pageNames(container)).toEqual(
+        expect.arrayContaining(['Ana', 'Luis', 'A', 'L']),
+      );
+    });
+
+    // Give the initial layer its own font, weight, colour, size and position.
+    await openStep('Elementos');
+    await openProp('Fuente');
+    await user.click(screen.getByRole('button', { name: /Familia/ }));
+    await user.click(
+      screen.getByRole('option', { name: 'Times New Roman' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Negrita' }));
+    await openProp('Color');
+    fireEvent.change(
+      screen.getByRole('textbox', { name: /Color hexadecimal/i }),
+      { target: { value: '#00ff00' } },
+    );
+    await openProp('Tamaño');
+    fireEvent.change(screen.getByRole('spinbutton', { name: /Tamaño/i }), {
+      target: { value: '30' },
+    });
+    await openPositionFields();
+    fireEvent.change(
+      screen.getByRole('spinbutton', { name: /Posición X/i }),
+      { target: { value: '9' } },
+    );
+    fireEvent.change(
+      screen.getByRole('spinbutton', { name: /Posición Y/i }),
+      { target: { value: '13' } },
+    );
+
+    const initialNode = () =>
+      Array.from(
+        container.querySelectorAll('.page-sheet .page-svg text'),
+      ).find((node) => node.textContent === 'A');
+
+    await waitFor(() => {
+      const initial = initialNode();
+      expect(initial?.getAttribute('fill')).toBe('#00ff00');
+      expect(initial?.getAttribute('font-family')).toBe(
+        'Tarjetas Times New Roman',
+      );
+      expect(initial?.getAttribute('font-weight')).toBe('700');
+      expect(Number(initial?.getAttribute('font-size'))).toBeCloseTo(
+        30 * PT_TO_MM,
+        4,
+      );
+      const cardRect = prepareDocument(createDefaultConfig()).pages[0][0].rect;
+      expect(Number(initial?.getAttribute('x'))).toBeCloseTo(
+        cardRect.x + 9,
+        6,
+      );
+      expect(Number(initial?.getAttribute('y'))).toBeCloseTo(
+        cardRect.y + 13,
+        6,
+      );
+    });
+
+    // Put the initial above a text layer, then hide and show it again.
+    await user.click(screen.getByRole('button', { name: /Añadir texto/i }));
+    await openProp('Contenido');
+    fireEvent.change(screen.getByRole('textbox', { name: 'Contenido' }), {
+      target: { value: 'Hola' },
+    });
+    await openStep('Elementos');
+    await user.click(
+      screen.getByRole('button', { name: 'Subir Inicial de nombre' }),
+    );
+    const list = screen.getByRole('list', {
+      name: 'Elementos de la tarjeta',
+    });
+    const rowLabels = (target: HTMLElement) =>
+      Array.from(target.querySelectorAll('.element-name')).map(
+        (node) => node.textContent,
+      );
+    expect(rowLabels(list)).toEqual(['Inicial de nombre', 'Texto', 'Nombre']);
+
+    const initialRow = Array.from(
+      list.querySelectorAll('[role="listitem"]'),
+    ).find((node) => node.textContent?.includes('Inicial de nombre'));
+    expect(initialRow).toBeTruthy();
+    await user.click(initialRow!);
+    await waitFor(() => {
+      expect(
+        screen.queryByLabelText('Propiedades: Elementos'),
+      ).not.toBeInTheDocument();
+    });
+
+    await openStep('Nombres');
+    const checkbox = screen.getByRole('checkbox', {
+      name: /Mostrar Inicial de nombre/i,
+    });
+    await user.click(checkbox);
+    expect(checkbox).not.toBeChecked();
+    await waitFor(() => {
+      expect(pageNames(container)).not.toContain('A');
+      expect(pageNames(container)).not.toContain('L');
+      const editorTexts = Array.from(
+        container.querySelectorAll('.card-editor-svg text'),
+      ).map((node) => node.textContent);
+      expect(editorTexts).not.toContain('A');
+    });
+
+    await openStep('Elementos');
+    const hiddenList = screen.getByRole('list', {
+      name: 'Elementos de la tarjeta',
+    });
+    expect(hiddenList.textContent).not.toContain('Inicial de nombre');
+
+    await openStep('Nombres');
+    await user.click(
+      screen.getByRole('checkbox', { name: /Mostrar Inicial de nombre/i }),
+    );
+    expect(
+      screen.getByRole('checkbox', { name: /Mostrar Inicial de nombre/i }),
+    ).toBeChecked();
+    await waitFor(() => {
+      const initial = initialNode();
+      expect(initial).toBeDefined();
+      expect(initial?.getAttribute('fill')).toBe('#00ff00');
+      expect(initial?.getAttribute('font-family')).toBe(
+        'Tarjetas Times New Roman',
+      );
+      expect(initial?.getAttribute('font-weight')).toBe('700');
+      expect(Number(initial?.getAttribute('font-size'))).toBeCloseTo(
+        30 * PT_TO_MM,
+        4,
+      );
+      const editorInitial = Array.from(
+        container.querySelectorAll('.card-editor-svg text'),
+      ).find((node) => node.textContent === 'A');
+      expect(editorInitial?.getAttribute('fill')).toBe('#00ff00');
+    });
+
+    // Selection, own position values and stacking order are restored.
+    expect(
+      screen.getByRole('toolbar', { name: 'Propiedades del elemento' }),
+    ).toBeInTheDocument();
+    await openStep('Elementos');
+    const restoredList = screen.getByRole('list', {
+      name: 'Elementos de la tarjeta',
+    });
+    expect(rowLabels(restoredList)).toEqual([
+      'Inicial de nombre',
+      'Texto',
+      'Nombre',
+    ]);
+    await openProp('Tamaño');
+    expect(screen.getByRole('spinbutton', { name: /Tamaño/i })).toHaveValue(30);
+    await openPositionFields();
+    expect(
+      screen.getByRole('spinbutton', { name: /Posición X/i }),
+    ).toHaveValue(9);
+    expect(
+      screen.getByRole('spinbutton', { name: /Posición Y/i }),
+    ).toHaveValue(13);
+
+    await waitFor(
+      () => {
+        const raw = window.localStorage.getItem(STORAGE_KEY);
+        expect(raw).toBeTruthy();
+        const saved = JSON.parse(raw!).config;
+        expect(saved.showInitial).toBe(true);
+        expect(saved.initialLayer).toMatchObject({
+          fontFamily: 'times-new-roman',
+          fontSizePt: 30,
+          color: '#00ff00',
+          bold: true,
+          xMm: 9,
+          yMm: 13,
+        });
+        expect(saved.elementOrder).toEqual([
+          'name',
+          expect.any(String),
+          'initial',
+        ]);
+      },
+      { timeout: 3000 },
+    );
+  });
+
+  it('hides the name without losing its properties or stacking position', async () => {
+    const { container } = await renderApp();
+    const user = userEvent.setup();
+    await openStep('Nombres');
+    fireEvent.change(
+      screen.getByRole('textbox', { name: /Lista de nombres/i }),
+      { target: { value: 'Ana\nLuis' } },
+    );
+    await waitFor(() => {
+      expect(pageNames(container)).toEqual(['Ana', 'Luis']);
+    });
+
+    await openStep('Elementos');
+    await openProp('Color');
+    fireEvent.change(
+      screen.getByRole('textbox', { name: /Color hexadecimal/i }),
+      { target: { value: '#ff0000' } },
+    );
+    await waitFor(() => {
+      const ana = Array.from(
+        container.querySelectorAll('.page-sheet .page-svg text'),
+      ).find((node) => node.textContent === 'Ana');
+      expect(ana?.getAttribute('fill')).toBe('#ff0000');
+    });
+
+    await user.click(screen.getByRole('button', { name: /adir texto/i }));
+    await openProp('Contenido');
+    fireEvent.change(screen.getByRole('textbox', { name: 'Contenido' }), {
+      target: { value: 'Hola' },
+    });
+    await openStep('Elementos');
+
+    const list = screen.getByRole('list', {
+      name: 'Elementos de la tarjeta',
+    });
+    const rowLabels = () =>
+      Array.from(list.querySelectorAll('.element-name')).map(
+        (node) => node.textContent,
+      );
+    expect(rowLabels()).toEqual(['Texto', 'Nombre']);
+
+    await user.click(screen.getByRole('button', { name: 'Subir Nombre' }));
+    await waitFor(() => {
+      expect(rowLabels()).toEqual(['Nombre', 'Texto']);
+      expect(pageNames(container).slice(0, 2)).toEqual(['Hola', 'Ana']);
+    });
+
+    const nameRow = Array.from(
+      list.querySelectorAll('[role="listitem"]'),
+    ).find((node) => node.textContent?.includes('Nombre'));
+    expect(nameRow).toBeTruthy();
+    await user.click(nameRow!);
+
+    await openStep('Nombres');
+    const showName = screen.getByRole('checkbox', {
+      name: /Mostrar nombre/i,
+    });
+    expect(showName).toBeChecked();
+    await user.click(showName);
+
+    await waitFor(() => {
+      expect(pageNames(container)).toEqual(['Hola', 'Hola']);
+      const editorTexts = Array.from(
+        container.querySelectorAll('.card-editor-svg text'),
+      ).map((node) => node.textContent);
+      expect(editorTexts).not.toContain('Ana');
+    });
+
+    await openStep('Elementos');
+    const hiddenList = screen.getByRole('list', {
+      name: 'Elementos de la tarjeta',
+    });
+    expect(hiddenList.textContent).not.toContain('Nombre');
+
+    await openStep('Nombres');
+    await user.click(
+      screen.getByRole('checkbox', { name: /Mostrar nombre/i }),
+    );
+
+    await waitFor(() => {
+      expect(pageNames(container)).toEqual(['Hola', 'Ana', 'Hola', 'Luis']);
+      const ana = Array.from(
+        container.querySelectorAll('.page-sheet .page-svg text'),
+      ).find((node) => node.textContent === 'Ana');
+      expect(ana?.getAttribute('fill')).toBe('#ff0000');
+    });
+    expect(
+      screen.getByRole('toolbar', { name: 'Propiedades del elemento' }),
+    ).toBeInTheDocument();
+
+    await waitFor(
+      () => {
+        const raw = window.localStorage.getItem(STORAGE_KEY);
+        expect(raw).toBeTruthy();
+        const saved = JSON.parse(raw!).config;
+        expect(saved.showName).toBe(true);
+        expect(saved.template.color).toBe('#ff0000');
+        expect(saved.elementOrder[saved.elementOrder.length - 1]).toBe('name');
+      },
+      { timeout: 3000 },
+    );
+  });
+
+  it('centers the selected name, text, initial and image layers on the card', async () => {
+    const { container } = await renderApp();
+    const user = userEvent.setup();
+    const cardRect = prepareDocument(createDefaultConfig()).pages[0][0].rect;
+
+    // Nombre: the template aligns middle/center, so centring sets the card
+    // centre directly.
+    await openStep('Elementos');
+    await openPositionFields();
+    fireEvent.change(screen.getByRole('spinbutton', { name: /Posición X/i }), {
+      target: { value: '10' },
+    });
+    fireEvent.change(screen.getByRole('spinbutton', { name: /Posición Y/i }), {
+      target: { value: '10' },
+    });
+    await user.click(
+      screen.getByRole('button', { name: 'Centrar horizontalmente' }),
+    );
+    await user.click(
+      screen.getByRole('button', { name: 'Centrar verticalmente' }),
+    );
+    await waitFor(() => {
+      expect(
+        screen.getByRole('spinbutton', { name: /Posición X/i }),
+      ).toHaveValue(25);
+      expect(
+        screen.getByRole('spinbutton', { name: /Posición Y/i }),
+      ).toHaveValue(35);
+    });
+
+    // Texto adicional: baseline-anchored, so the helper centres its real box.
+    await user.click(screen.getByRole('button', { name: /Añadir texto/i }));
+    await openPositionFields();
+    fireEvent.change(screen.getByRole('spinbutton', { name: /Posición X/i }), {
+      target: { value: '5' },
+    });
+    fireEvent.change(screen.getByRole('spinbutton', { name: /Posición Y/i }), {
+      target: { value: '10' },
+    });
+    await user.click(
+      screen.getByRole('button', { name: 'Centrar horizontalmente' }),
+    );
+    await user.click(
+      screen.getByRole('button', { name: 'Centrar verticalmente' }),
+    );
+    await waitFor(() => {
+      expect(
+        screen.getByRole('spinbutton', { name: /Posición X/i }),
+      ).toHaveValue(19.18);
+      expect(
+        screen.getByRole('spinbutton', { name: /Posición Y/i }),
+      ).toHaveValue(36.27);
+    });
+
+    // Inicial de nombre: own layer baseline anchor and letter metrics.
+    await openStep('Nombres');
+    await user.click(
+      screen.getByRole('checkbox', { name: /Mostrar Inicial de nombre/i }),
+    );
+    await waitFor(() => {
+      expect(pageNames(container)).toEqual(
+        expect.arrayContaining(['M', 'C']),
+      );
+    });
+    await openPositionFields();
+    fireEvent.change(screen.getByRole('spinbutton', { name: /Posición X/i }), {
+      target: { value: '4' },
+    });
+    fireEvent.change(screen.getByRole('spinbutton', { name: /Posición Y/i }), {
+      target: { value: '8' },
+    });
+    await user.click(
+      screen.getByRole('button', { name: 'Centrar horizontalmente' }),
+    );
+    await user.click(
+      screen.getByRole('button', { name: 'Centrar verticalmente' }),
+    );
+    await waitFor(() => {
+      expect(
+        screen.getByRole('spinbutton', { name: /Posición X/i }),
+      ).toHaveValue(23.25);
+      expect(
+        screen.getByRole('spinbutton', { name: /Posición Y/i }),
+      ).toHaveValue(36.91);
+    });
+
+    // Imagen decorativa: 100×100 source becomes a 20×20 mm layer.
+    vi.mocked(readImageFile).mockResolvedValueOnce({
+      dataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+      mimeType: 'image/png',
+      widthPx: 100,
+      heightPx: 100,
+      fileName: 'figura.png',
+      sizeBytes: 10,
+    });
+    await openStep('Elementos');
+    const fileInputs = container.querySelectorAll('input[type="file"]');
+    fireEvent.change(fileInputs[0], {
+      target: { files: [new File(['x'], 'figura.png', { type: 'image/png' })] },
+    });
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', { name: /Quitar esta imagen/i }),
+      ).toBeInTheDocument();
+    });
+    await openProp('Posición');
+    fireEvent.change(screen.getByRole('spinbutton', { name: /Posición X/i }), {
+      target: { value: '3' },
+    });
+    fireEvent.change(screen.getByRole('spinbutton', { name: /Posición Y/i }), {
+      target: { value: '4' },
+    });
+    await user.click(
+      screen.getByRole('button', { name: 'Centrar horizontalmente' }),
+    );
+    await user.click(
+      screen.getByRole('button', { name: 'Centrar verticalmente' }),
+    );
+    await waitFor(() => {
+      expect(
+        screen.getByRole('spinbutton', { name: /Posición X/i }),
+      ).toHaveValue(15);
+      expect(
+        screen.getByRole('spinbutton', { name: /Posición Y/i }),
+      ).toHaveValue(25);
+    });
+    const layerImage = container.querySelector(
+      '.page-sheet .page-svg image[preserveAspectRatio="none"]',
+    );
+    expect(Number(layerImage?.getAttribute('x'))).toBeCloseTo(
+      cardRect.x + 15,
+      5,
+    );
+    expect(Number(layerImage?.getAttribute('y'))).toBeCloseTo(
+      cardRect.y + 25,
+      5,
+    );
+  });
+
+  it('shows persistent centring flags as active and detaches them when moved manually', async () => {
+    await renderApp();
+    const user = userEvent.setup();
+    await openStep('Elementos');
+    await openPositionFields();
+    const horizontal = () =>
+      screen.getByRole('button', { name: 'Centrar horizontalmente' });
+    const vertical = () =>
+      screen.getByRole('button', { name: 'Centrar verticalmente' });
+    const posX = () =>
+      screen.getByRole('spinbutton', { name: /Posici.n X/i }) as HTMLInputElement;
+    const posY = () =>
+      screen.getByRole('spinbutton', { name: /Posici.n Y/i }) as HTMLInputElement;
+
+    expect(horizontal()).toHaveAttribute('aria-pressed', 'false');
+    expect(vertical()).toHaveAttribute('aria-pressed', 'false');
+
+    await user.click(horizontal());
+    await user.click(vertical());
+    await waitFor(() => {
+      expect(horizontal()).toHaveAttribute('aria-pressed', 'true');
+      expect(vertical()).toHaveAttribute('aria-pressed', 'true');
+      expect(horizontal()).toHaveClass('is-active');
+      expect(vertical()).toHaveClass('is-active');
+      expect(posX()).toHaveValue(25);
+      expect(posY()).toHaveValue(35);
+    });
+
+    await waitFor(
+      () => {
+        const raw = window.localStorage.getItem(STORAGE_KEY);
+        expect(raw).toBeTruthy();
+        const saved = JSON.parse(raw!).config;
+        expect(saved.template.centerX).toBe(true);
+        expect(saved.template.centerY).toBe(true);
+      },
+      { timeout: 3000 },
+    );
+
+    // Editing only X detaches the horizontal axis and keeps vertical active.
+    fireEvent.change(posX(), { target: { value: '12' } });
+    await waitFor(() => {
+      expect(horizontal()).toHaveAttribute('aria-pressed', 'false');
+      expect(vertical()).toHaveAttribute('aria-pressed', 'true');
+      expect(posX()).toHaveValue(12);
+      expect(posY()).toHaveValue(35);
+    });
+    await waitFor(
+      () => {
+        const raw = window.localStorage.getItem(STORAGE_KEY);
+        const saved = JSON.parse(raw!).config;
+        expect(saved.template.centerX).toBe(false);
+        expect(saved.template.centerY).toBe(true);
+      },
+      { timeout: 3000 },
+    );
+
+    fireEvent.change(posY(), { target: { value: '14' } });
+    await waitFor(() => {
+      expect(vertical()).toHaveAttribute('aria-pressed', 'false');
+      expect(posY()).toHaveValue(14);
+    });
+
+    // Toggling the button back on centres the element again.
+    await user.click(horizontal());
+    await waitFor(() => {
+      expect(horizontal()).toHaveAttribute('aria-pressed', 'true');
+      expect(posX()).toHaveValue(25);
+    });
+    await user.click(horizontal());
+    await waitFor(() => {
+      expect(horizontal()).toHaveAttribute('aria-pressed', 'false');
+    });
+  });
+
+  it('detaches only the moved axis when nudging a centred text layer with the keyboard', async () => {
+    const { container } = await renderApp();
+    const user = userEvent.setup();
+    await openStep('Elementos');
+    await user.click(screen.getByRole('button', { name: /A.adir texto/i }));
+    await openPositionFields();
+    const horizontal = () =>
+      screen.getByRole('button', { name: 'Centrar horizontalmente' });
+    const vertical = () =>
+      screen.getByRole('button', { name: 'Centrar verticalmente' });
+    await user.click(horizontal());
+    await user.click(vertical());
+    await waitFor(() => {
+      expect(horizontal()).toHaveAttribute('aria-pressed', 'true');
+      expect(vertical()).toHaveAttribute('aria-pressed', 'true');
+    });
+    const editor = container.querySelector('.card-editor-svg') as SVGSVGElement;
+    fireEvent.keyDown(editor, { key: 'ArrowRight' });
+    await waitFor(() => {
+      expect(horizontal()).toHaveAttribute('aria-pressed', 'false');
+      expect(vertical()).toHaveAttribute('aria-pressed', 'true');
+    });
+    fireEvent.keyDown(editor, { key: 'ArrowDown' });
+    await waitFor(() => {
+      expect(vertical()).toHaveAttribute('aria-pressed', 'false');
+    });
+  });
+
+  it('detaches only the dragged axis when dragging a centred name', async () => {
+    const { container } = await renderApp();
+    const user = userEvent.setup();
+    await openStep('Elementos');
+    await openPositionFields();
+    const horizontal = () =>
+      screen.getByRole('button', { name: 'Centrar horizontalmente' });
+    const vertical = () =>
+      screen.getByRole('button', { name: 'Centrar verticalmente' });
+    await user.click(horizontal());
+    await user.click(vertical());
+    await waitFor(() => {
+      expect(horizontal()).toHaveAttribute('aria-pressed', 'true');
+      expect(vertical()).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    const editor = container.querySelector('.card-editor-svg') as SVGSVGElement;
+    const handle = screen.getByTestId('text-drag-handle');
+    Object.assign(editor, {
+      getBoundingClientRect: () => ({
+        x: 0,
+        y: 0,
+        left: 0,
+        top: 0,
+        right: 300,
+        bottom: 300,
+        width: 300,
+        height: 300,
+        toJSON: () => ({}),
+      }),
+      setPointerCapture: vi.fn(),
+      hasPointerCapture: () => false,
+      releasePointerCapture: vi.fn(),
+    });
+
+    fireEvent.pointerDown(handle, {
+      button: 0,
+      pointerId: 71,
+      ...editorPoint(25, 35),
+    });
+    fireEvent.pointerMove(editor, {
+      pointerId: 71,
+      ...editorPoint(30, 35),
+    });
+    fireEvent.pointerUp(editor, { pointerId: 71 });
+
+    await waitFor(() => {
+      expect(horizontal()).toHaveAttribute('aria-pressed', 'false');
+      expect(vertical()).toHaveAttribute('aria-pressed', 'true');
+      expect(
+        screen.getByRole('spinbutton', { name: /Posici.n X/i }),
+      ).toHaveValue(30);
+      expect(
+        screen.getByRole('spinbutton', { name: /Posici.n Y/i }),
+      ).toHaveValue(35);
+    });
+  });
+
+  it('shows the initial layer horizontal centring active and keeps it across size changes in editor and preview', async () => {
+    const { container } = await renderApp();
+    const user = userEvent.setup();
+    const cardRect = prepareDocument(createDefaultConfig()).pages[0][0].rect;
+    await openStep('Nombres');
+    await user.click(
+      screen.getByRole('checkbox', { name: /Mostrar Inicial de nombre/i }),
+    );
+    await openStep('Elementos');
+    await openPositionFields();
+    const horizontal = () =>
+      screen.getByRole('button', { name: 'Centrar horizontalmente' });
+    await waitFor(() => {
+      expect(horizontal()).toHaveAttribute('aria-pressed', 'true');
+    });
+    const initialX = () =>
+      Number(
+        (screen.getByRole('spinbutton', { name: /Posici.n X/i }) as HTMLInputElement)
+          .value,
+      );
+    const before = initialX();
+
+    await openProp(/^Tama.o$/i);
+    fireEvent.change(screen.getByRole('spinbutton', { name: /Tama.o/i }), {
+      target: { value: '30' },
+    });
+    await openPositionFields();
+    await waitFor(() => {
+      expect(horizontal()).toHaveAttribute('aria-pressed', 'true');
+      expect(initialX()).not.toBeCloseTo(before, 1);
+    });
+
+    const previewInitial = Array.from(
+      container.querySelectorAll('.page-sheet .page-svg text'),
+    ).find((node) => node.textContent === 'M');
+    const editorInitial = Array.from(
+      container.querySelectorAll('.card-editor-svg text'),
+    ).find((node) => node.textContent === 'M');
+    expect(previewInitial).toBeDefined();
+    expect(editorInitial).toBeDefined();
+    const previewX = Number(previewInitial!.getAttribute('x')) - cardRect.x;
+    const editorX = Number(editorInitial!.getAttribute('x'));
+    expect(editorX).toBeCloseTo(previewX, 5);
+    expect(editorX).toBeCloseTo(initialX(), 1);
+  });
+
+  it('recomputes persistent centring when a text layer changes content and size', async () => {
+    const { container } = await renderApp();
+    const user = userEvent.setup();
+    const cardRect = prepareDocument(createDefaultConfig()).pages[0][0].rect;
+    await openStep('Elementos');
+    await user.click(screen.getByRole('button', { name: /A.adir texto/i }));
+    await openProp('Contenido');
+    fireEvent.change(screen.getByRole('textbox', { name: 'Contenido' }), {
+      target: { value: 'Hola' },
+    });
+    await openPositionFields();
+    const horizontal = () =>
+      screen.getByRole('button', { name: 'Centrar horizontalmente' });
+    const vertical = () =>
+      screen.getByRole('button', { name: 'Centrar verticalmente' });
+    const posX = () =>
+      screen.getByRole('spinbutton', { name: /Posici.n X/i }) as HTMLInputElement;
+    const posY = () =>
+      screen.getByRole('spinbutton', { name: /Posici.n Y/i }) as HTMLInputElement;
+    await user.click(horizontal());
+    await user.click(vertical());
+    await waitFor(() => {
+      expect(horizontal()).toHaveAttribute('aria-pressed', 'true');
+      expect(vertical()).toHaveAttribute('aria-pressed', 'true');
+    });
+    const xBefore = posX().value;
+    const yBefore = posY().value;
+
+    await openProp(/^Tama.o$/i);
+    fireEvent.change(screen.getByRole('spinbutton', { name: /Tama.o/i }), {
+      target: { value: '24' },
+    });
+    await openPositionFields();
+    await waitFor(() => {
+      expect(horizontal()).toHaveAttribute('aria-pressed', 'true');
+      expect(vertical()).toHaveAttribute('aria-pressed', 'true');
+      expect(posX().value).not.toBe(xBefore);
+      expect(posY().value).not.toBe(yBefore);
+    });
+
+    const previewText = Array.from(
+      container.querySelectorAll('.page-sheet .page-svg text'),
+    ).find((node) => node.textContent === 'Hola');
+    const editorText = Array.from(
+      container.querySelectorAll('.card-editor-svg text'),
+    ).find((node) => node.textContent === 'Hola');
+    expect(previewText).toBeDefined();
+    expect(editorText).toBeDefined();
+    const previewX = Number(previewText!.getAttribute('x')) - cardRect.x;
+    const previewY = Number(previewText!.getAttribute('y')) - cardRect.y;
+    expect(Number(editorText!.getAttribute('x'))).toBeCloseTo(previewX, 5);
+    expect(Number(editorText!.getAttribute('y'))).toBeCloseTo(previewY, 5);
+    expect(previewX).toBeCloseTo(Number(posX().value), 1);
+    expect(previewY).toBeCloseTo(Number(posY().value), 1);
+  });
+
+  it('fits the initial editor frame to its real baseline glyph box', async () => {
+    const { container } = await renderApp();
+    const user = userEvent.setup();
+    await openStep('Nombres');
+    await user.click(
+      screen.getByRole('checkbox', { name: /Mostrar Inicial de nombre/i }),
+    );
+    await waitFor(() => {
+      expect(
+        container.querySelector('[data-testid="initial-layer-resize-0"]'),
+      ).not.toBeNull();
+    });
+    const topLeft = container.querySelector(
+      '[data-testid="initial-layer-resize-0"]',
+    )!;
+    const bottomRight = container.querySelector(
+      '[data-testid="initial-layer-resize-3"]',
+    )!;
+    const left = Number(topLeft.getAttribute('x')) + 1.3;
+    const top = Number(topLeft.getAttribute('y')) + 1.3;
+    const width =
+      Number(bottomRight.getAttribute('x')) -
+      Number(topLeft.getAttribute('x'));
+    const height =
+      Number(bottomRight.getAttribute('y')) -
+      Number(topLeft.getAttribute('y'));
+    // The initial starts at 30 % of the card height with the template's 18 pt
+    // Inter fallback metrics (0.55 em advance, 800/200 ascent/descent).
+    const widthExpected = 0.55 * 18 * PT_TO_MM;
+    const ascentExpected = 0.8 * 18 * PT_TO_MM;
+    const heightExpected = 1.0 * 18 * PT_TO_MM;
+    const xExpected = (50 - widthExpected) / 2;
+    expect(left).toBeCloseTo(xExpected, 5);
+    expect(top).toBeCloseTo(70 * 0.3 - ascentExpected, 5);
+    expect(width).toBeCloseTo(widthExpected, 5);
+    expect(height).toBeCloseTo(heightExpected, 5);
   });
 
   it('warns that the image is missing and blocks export', async () => {

@@ -34,6 +34,7 @@ export const FONT_FAMILIES = [
   'rubik-spray-paint',
   'staatliches',
   'pacifico',
+  'times-new-roman',
 ] as const;
 
 export type FontFamily = (typeof FONT_FAMILIES)[number];
@@ -86,6 +87,14 @@ export interface TextTemplate {
   allowOverflow: boolean;
   /** 0 = invisible, 1 = opaque. */
   opacity: number;
+  /**
+   * Keeps the rendered text centred horizontally in the card. When enabled,
+   * the effective X is recalculated from the current text, size, font and
+   * rotation instead of reusing the stored `xMm`.
+   */
+  centerX?: boolean;
+  /** Keeps the rendered text centred vertically in the card. */
+  centerY?: boolean;
 }
 
 /**
@@ -110,6 +119,10 @@ export interface TextLayer {
   yMm: number;
   /** 0 = invisible, 1 = opaque. */
   opacity: number;
+  /** Keeps the layer centred horizontally in the card. */
+  centerX?: boolean;
+  /** Keeps the layer centred vertically in the card. */
+  centerY?: boolean;
 }
 
 /**
@@ -134,6 +147,10 @@ export interface ImageLayer {
   flipY: boolean;
   /** 0 = invisible, 1 = opaque. */
   opacity: number;
+  /** Keeps the image centred horizontally in the card. */
+  centerX?: boolean;
+  /** Keeps the image centred vertically in the card. */
+  centerY?: boolean;
 }
 
 /**
@@ -153,6 +170,26 @@ export interface AppConfig {
   template: TextTemplate;
   fitMode: FitMode;
   namesText: string;
+  /** When false the full-name element is not drawn on the cards. */
+  showName: boolean;
+  /**
+   * Visibility of the optional initial layer. Turning it off only hides the
+   * layer: `initialLayer` keeps its style, position and stacking slot so
+   * enabling it again restores the exact same adjustments.
+   */
+  showInitial: boolean;
+  /**
+   * Optional variable layer that prints the first letter of each name. It is
+   * styled and positioned like a text layer, but its content changes per card.
+   * `null` means the layer has not been created yet.
+   */
+  initialLayer: TextLayer | null;
+  /**
+   * Back-to-front stacking order of all card elements (name, optional initial,
+   * extra texts and extra images). Missing ids are appended on top by
+   * `resolveElementOrder`.
+   */
+  elementOrder: string[];
   /** Inherited static text layers (identical in every card). */
   extraTexts: TextLayer[];
   /** Inherited decorative image layers (identical in every card). */
@@ -229,6 +266,14 @@ export interface DocumentSummary {
   rows: number;
 }
 
+/** Painted outline bounds of a shaped string in font units, Y up. */
+export interface GlyphBoundsUnits {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
 /** Metrics needed to lay out single-line text consistently in preview and PDF. */
 export interface FontMetrics {
   unitsPerEm: number;
@@ -236,6 +281,12 @@ export interface FontMetrics {
   descent: number;
   /** Advance width in font units for the whole string. */
   advanceWidthUnits: (text: string) => number;
+  /**
+   * Optional painted ink bounds for the shaped string, relative to the
+   * baseline-left origin. Real TTF metrics provide it so centring and editor
+   * frames follow the visible glyphs instead of the typographic ascent band.
+   */
+  textBoundsUnits?: (text: string) => GlyphBoundsUnits | null;
 }
 
 export interface ResolvedText {
@@ -254,14 +305,33 @@ export interface ResolvedText {
   anchorYmm: number;
   /** Baseline Y measured from the top of the card, in mm. */
   baselineYmm: number;
-  /** Left edge of the text, in mm from the card's left edge. */
+  /** Left edge of the advance box, in mm from the card's left edge. */
   leftMm: number;
+  /** Visible (painted) bounds relative to the baseline-left origin, in mm. */
+  inkLeftOffsetMm: number;
+  /** Top of the visible glyphs relative to the baseline (negative = above). */
+  inkTopOffsetMm: number;
+  inkWidthMm: number;
+  inkHeightMm: number;
   /** Whether the name had to be shrunk by the auto-fit rule. */
   autoFitted: boolean;
 }
 
+/** Effective baseline/left anchor of an element, in mm from the card's top-left. */
+export interface LayerPositionMm {
+  xMm: number;
+  yMm: number;
+}
+
 export interface ResolvedCard extends CardPlacement {
   text: ResolvedText;
+  /** First letter printed per card while the initial layer is visible. */
+  initial: string | null;
+  /**
+   * Effective position of the initial for this card, once its per-card glyph
+   * and centring flags are applied. `null` while the initial is hidden.
+   */
+  initialPosition: LayerPositionMm | null;
   /** Inherited text layers; identical in every card of the document. */
   extraTexts: TextLayer[];
   /** Inherited image layers; identical in every card of the document. */
@@ -275,6 +345,8 @@ export interface PreparedDocument {
   names: string[];
   layout: LayoutResult;
   pages: ResolvedCard[][];
+  /** Effective anchor positions of inherited layers, keyed by layer id. */
+  layerPositions: Record<string, LayerPositionMm>;
   issues: ValidationIssue[];
   summary: DocumentSummary;
   canExport: boolean;

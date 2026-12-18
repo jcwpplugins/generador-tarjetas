@@ -29,7 +29,51 @@ export async function buildPdf(
       config.template.italic,
     ));
 
-  const prepared = prepareDocument(config, { metrics: resolvedMetrics });
+  // Layer centring and editor frames use each layer variant's real glyph
+  // metrics, so export must resolve the same metrics the preview uses.
+  const layerMetrics: Record<string, FontMetrics> = {
+    [fontKey(config.template.family, config.template.bold, config.template.italic)]:
+      resolvedMetrics,
+  };
+  const metricSpecs = new Map<
+    string,
+    { family: AppConfig['template']['family']; bold: boolean; italic: boolean }
+  >();
+  const collectSpec = (layer: {
+    fontFamily: AppConfig['template']['family'];
+    bold: boolean;
+    italic: boolean;
+  }) => {
+    const key = fontKey(layer.fontFamily, layer.bold, layer.italic);
+    if (!metricSpecs.has(key)) {
+      metricSpecs.set(key, {
+        family: layer.fontFamily,
+        bold: layer.bold,
+        italic: layer.italic,
+      });
+    }
+  };
+  if (config.initialLayer) collectSpec(config.initialLayer);
+  for (const layer of config.extraTexts) collectSpec(layer);
+  await Promise.all(
+    Array.from(metricSpecs.entries()).map(async ([key, spec]) => {
+      if (layerMetrics[key]) return;
+      try {
+        layerMetrics[key] = await loadFontMetrics(
+          spec.family,
+          spec.bold,
+          spec.italic,
+        );
+      } catch {
+        // Fall back to catalog metrics when a layer font cannot be measured.
+      }
+    }),
+  );
+
+  const prepared = prepareDocument(config, {
+    metrics: resolvedMetrics,
+    layerMetrics,
+  });
   const needsImage = prepared.config.cardBackground.kind === 'image';
   if (!prepared.canExport || (needsImage && !prepared.config.image)) {
     throw new Error(
@@ -46,7 +90,11 @@ export async function buildPdf(
 
   // One font file per family + real style used by the extra text layers.
   const layerFonts: Record<string, Uint8Array> = {};
-  for (const layer of prepared.config.extraTexts) {
+  const styledLayers =
+    prepared.config.showInitial && prepared.config.initialLayer
+      ? [...prepared.config.extraTexts, prepared.config.initialLayer]
+      : prepared.config.extraTexts;
+  for (const layer of styledLayers) {
     const key = fontKey(layer.fontFamily, layer.bold, layer.italic);
     if (layerFonts[key]) continue;
     layerFonts[key] = await loadFontBytes(

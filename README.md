@@ -20,6 +20,11 @@ misma geometría física en milímetros.
 - **Capas heredadas**: varios textos estáticos e imágenes decorativas que se repiten
   en todas las tarjetas, con posición y tamaño en milímetros. El nombre por tarjeta
   sigue siendo el único texto variable.
+- **Nombre opcional, inicial y orden de capas**: la casilla **Mostrar nombre**
+  oculta o muestra el nombre sin perder sus propiedades ni su posición; **Mostrar
+  Inicial de nombre** añade una capa opcional con la primera letra. La lista de
+  **Elementos** permite reordenar todas las capas con flechas o arrastrando, y ese
+  orden se aplica al editor, a la vista previa y al PDF.
 - **Tamaño de tarjeta** en milímetros, con presets y validación. Al cambiarlo se
   recalculan cuadrícula, paginación y posición del texto.
 - **Lista de nombres** uno por línea: recorta espacios, ignora líneas vacías,
@@ -31,12 +36,20 @@ misma geometría física en milímetros.
   imagen y edita solo sus opciones (familia, tamaño, color, negrita, cursiva,
   rotación y X/Y). El elemento seleccionado se arrastra con el ratón, se
   redimensiona con las cuatro esquinas y se rota con el tirador circular; las
-  flechas ajustan la posición y un clic fuera lo deselecciona. Las imágenes además
-  se pueden voltear en horizontal y en vertical, salir de la tarjeta para recortar
-  la zona visible y ajustar su transparencia.
-- **16 familias de Google Fonts** con selector visual: cada opción se muestra con su
-  propia tipografía. Negrita y cursiva solo se habilitan cuando la familia publica
-  ese corte real, de modo que la vista previa y el PDF nunca difieren.
+  flechas ajustan la posición y un clic fuera lo deselecciona. En el desplegable de
+  posición de cualquier elemento (nombre, inicial, texto o imagen) hay botones
+  **Horizontal** y **Vertical** que centran su caja visual en la tarjeta teniendo en
+  cuenta la rotación. El centrado queda activo por eje (los botones muestran su
+  estado) y se recalcula al cambiar tarjeta, tamaño, fuente, texto o rotación; mover
+  manualmente el elemento en un eje desactiva solo ese eje. El nombre, los textos y
+  la inicial se centran por la caja de tinta real de su glifo o texto, con métricas
+  por tarjeta para la inicial. Las imágenes además se pueden voltear en horizontal y en
+  vertical, salir de la tarjeta para recortar la zona visible y ajustar su
+  transparencia.
+- **17 familias tipográficas** (16 de Google Fonts y Times New Roman) con selector
+  visual: cada opción se muestra con su propia tipografía. Negrita y cursiva solo se
+  habilitan cuando la familia publica ese corte real, de modo que la vista previa y
+  el PDF nunca difieren.
 - **Herencia total**: todas las tarjetas comparten un único `TextTemplate`, las
   mismas capas y el mismo fondo; solo cambia el texto del nombre.
 - **Interfaz mobile-first**: barra superior de iconos (Fondo, Tamaño y hoja,
@@ -105,8 +118,8 @@ tarjeta con los valores tipográficos por defecto, sin tocar nombres, capas ni f
 
 ## Tipografías
 
-El selector incluye las 16 familias del encargo, cada una representada con su
-propia tipografía:
+El selector incluye las 16 familias de Google Fonts del encargo y Times New Roman,
+cada una representada con su propia tipografía:
 
 | Familia | Cortes reales incluidos |
 | ------- | ----------------------- |
@@ -115,13 +128,16 @@ propia tipografía:
 | Fredoka | regular y negrita |
 | Londrina Solid | regular y negrita |
 | Fruktur | regular y cursiva |
+| Times New Roman | regular, negrita, cursiva y negrita cursiva |
 | Anton SC, Bowlby One, Bowlby One SC, Cherry Bomb One, Chicle, Kavoon, Knewave, Luckiest Guy, Rubik Spray Paint, Staatliches, Pacifico | regular |
 
 Los TTF se sirven localmente desde `public/fonts/google/` y son los mismos que
 `pdf-lib` incrusta en el PDF, así que las métricas de la vista previa coinciden con
-las del archivo exportado y la exportación funciona sin conexión. El `<link>` de
-Google Fonts del encargo también está en `index.html`; los archivos locales son la
-referencia para la vista previa y el PDF.
+las del archivo exportado y la exportación funciona sin conexión. Los cuatro cortes
+de Times New Roman provienen de las fuentes del sistema de Windows y no del script
+de descarga de Google Fonts; consulta `public/fonts/README.md` antes de redistribuir
+la aplicación. El `<link>` de Google Fonts del encargo también está en `index.html`;
+los archivos locales son la referencia para la vista previa y el PDF.
 
 Si una familia no tiene negrita o cursiva real, el botón correspondiente se
 deshabilita y el estilo se limpia al cambiar de familia: no se sintetizan cortes
@@ -158,26 +174,32 @@ La suite usa Vitest + Testing Library + `pdfjs-dist`:
 - `tests/layout.test.ts`: capacidad, paginación, orientación, márgenes, huecos,
   centrado, errores de tamaño y ausencia de solapamientos/páginas vacías.
 - `tests/typography.test.ts`: métricas, autoajuste, anclajes, alineaciones,
-  rotación base, colores y catálogo de fuentes (mapeo de archivos, cortes reales y
-  fallback de negrita/cursiva).
+  rotación base, centrado de la plantilla con rotación, colores y catálogo de
+  fuentes (mapeo de archivos, cortes reales y fallback de negrita/cursiva).
 - `tests/document.test.ts`: preparación del documento, herencia de plantilla,
   validaciones, duplicados y cambios de orientación.
 - `tests/layers.test.ts`: defaults de capas, migración de configuraciones antiguas,
-  saneado campo a campo, herencia por tarjeta y modos de fondo imagen/color.
+  saneado campo a campo, herencia por tarjeta, orden de elementos, caja real de
+  texto, centrado con rotación, flags persistentes por eje, centrado por tinta/glifo
+  con iniciales distintas y modos de fondo imagen/color.
 - `tests/pdf/pdf.test.ts`: 3 páginas A4 exactas, orden de nombres, posición/tamaño
   del texto vectorial, color renderizado, imagen, capas de texto e imagen, fondo por
   color, autoajuste, cortes, rechazo de documentos inválidos y presencia de todos los
   TTF del catálogo.
-- `tests/pdf/fonts-render.test.ts`: renderiza un PDF con cada una de las 16 familias
+- `tests/pdf/fonts-render.test.ts`: renderiza un PDF con cada una de las 17 familias
   y comprueba que el texto vectorial pinta píxeles del color configurado.
 - `tests/ui/App.test.tsx`: resumen inicial, 4 tarjetas/página, cambio de nombres,
   errores, orientación, estilos en vivo, selector de fuentes con vista previa por
   familia, estilos no disponibles deshabilitados, arrastre/teclado, tiradores de
   tamaño y rotación de texto e imagen, volteo H/V de imagen, recorte por
-  desbordamiento, transparencia, alta/baja de capas, fondo por color, persistencia
-  de capas y bloqueo de exportación.
+  desbordamiento, transparencia, alta/baja de capas, visibilidad de nombre e
+  inicial sin perder ajustes, orden de apilado, caja del editor de la inicial,
+  botones de centrado de todos los elementos, estado activo y persistencia de los
+  flags, desactivación al mover con campos X/Y, teclado o arrastre, coherencia de
+  posiciones entre editor y vista previa, fondo por color, persistencia de capas y
+  bloqueo de exportación.
 
-La suite completa suma **128 pruebas en 10 archivos**.
+La suite completa suma **176 pruebas en 10 archivos**.
 
 También se incluye una verificación offline del PDF de ejemplo:
 
@@ -212,7 +234,7 @@ src/
   App.tsx       # estado, composición y acciones
 public/
   fonts/
-    google/     # 25 TTF de las 16 familias + OFL.txt con licencias
+    google/     # 29 TTF (16 familias de Google Fonts + 4 cortes de Times New Roman) + OFL.txt
   sample-background.png
 scripts/        # generación y verificación del PDF de ejemplo
 tests/          # pruebas unitarias, de integración, PDF y UI
@@ -245,7 +267,7 @@ Otras decisiones:
 - El nombre se dibuja como contornos vectoriales del mismo TTF que usa la vista
   previa, sin incrustar la fuente: pdf-lib corrompe el PDF con varias familias
   (Anton SC, Pacifico, Inter) tanto al incrustar la fuente completa como al generar
-  un subconjunto. Así el PDF coincide con la vista previa en las 16 familias, pero
+  un subconjunto. Así el PDF coincide con la vista previa en las 17 familias, pero
   el texto no es seleccionable.
 - Solo se admite A4; el tipo `PaperFormat` deja la puerta abierta a otros tamaños.
 

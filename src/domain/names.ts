@@ -32,3 +32,10 @@ export function parseNames(text: string): ParsedNames {
 export function countNames(text: string): number {
   return parseNames(text).names.length;
 }
+
+/** First Unicode character of a name, used by the optional initial layer. */
+export function firstLetter(name: string): string {
+  const trimmed = name.trim();
+  if (trimmed.length === 0) return '';
+  return Array.from(trimmed)[0] ?? '';
+}

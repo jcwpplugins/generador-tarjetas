@@ -7,6 +7,7 @@ import type {
   TextLayer,
 } from './types';
 import { createDefaultTemplate } from './typography';
+import { NAME_ELEMENT_ID } from './layers';
 
 export const DEFAULT_CARD: CardSize = { widthMm: 50, heightMm: 70 };
 
@@ -62,6 +63,10 @@ export function createDefaultConfig(): AppConfig {
     template: createDefaultTemplate(DEFAULT_CARD),
     fitMode: 'cover',
     namesText: SAMPLE_NAMES,
+    showName: true,
+    showInitial: false,
+    initialLayer: null,
+    elementOrder: [NAME_ELEMENT_ID],
     extraTexts: layers.extraTexts,
     extraImages: layers.extraImages,
     cardBackground: { ...DEFAULT_CARD_BACKGROUND },

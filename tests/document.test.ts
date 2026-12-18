@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createDefaultConfig } from '../src/domain/defaults';
 import { prepareDocument } from '../src/domain/document';
+import { createInitialLayer, INITIAL_LAYER_ID } from '../src/domain/layers';
 import type { AppConfig, BackgroundImage } from '../src/domain/types';
 
 const image: BackgroundImage = {
@@ -35,6 +36,56 @@ describe('prepareDocument · validation and inheritance integration', () => {
     expect(prepared.pages.flatMap((page) => page.map((card) => card.name))).toEqual(
       prepared.names,
     );
+  });
+
+  it('adds the initial as a separate per-card layer while keeping the full name', () => {
+    const config = build((current) => {
+      current.showInitial = true;
+      current.initialLayer = createInitialLayer(current.card, current.template);
+      current.initialLayer.xMm = 8;
+      current.initialLayer.yMm = 12;
+    });
+    const prepared = prepareDocument(config);
+    expect(prepared.canExport).toBe(true);
+    expect(prepared.pages[0].map((card) => card.name)).toEqual(prepared.names);
+    expect(prepared.pages[0].map((card) => card.initial)).toEqual([
+      'M',
+      'C',
+      'V',
+      'S',
+      'L',
+      'M',
+      'C',
+      'D',
+      'S',
+      'B',
+    ]);
+    expect(config.initialLayer?.id).toBe(INITIAL_LAYER_ID);
+    expect(config.initialLayer?.xMm).toBe(8);
+    expect(config.initialLayer?.yMm).toBe(12);
+  });
+
+  it('hides the initial layer without deleting its per-card content or settings', () => {
+    const config = build((current) => {
+      current.showInitial = true;
+      current.initialLayer = createInitialLayer(current.card, current.template);
+      current.initialLayer.fontFamily = 'pacifico';
+      current.initialLayer.fontSizePt = 42;
+      current.initialLayer.color = '#123456';
+      current.initialLayer.xMm = 8;
+      current.initialLayer.yMm = 12;
+      current.showInitial = false;
+    });
+    const prepared = prepareDocument(config);
+    expect(prepared.canExport).toBe(true);
+    expect(prepared.pages[0].every((card) => card.initial === null)).toBe(true);
+    expect(config.initialLayer).toMatchObject({
+      fontFamily: 'pacifico',
+      fontSizePt: 42,
+      color: '#123456',
+      xMm: 8,
+      yMm: 12,
+    });
   });
 
   it('makes every card inherit the same template and only change the text', () => {

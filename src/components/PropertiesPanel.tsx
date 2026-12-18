@@ -1,6 +1,9 @@
 import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
+  CaseSensitive,
+  ChevronDown,
+  ChevronUp,
   ClipboardCheck,
   Download,
   Image as ImageIcon,
@@ -30,7 +33,8 @@ import type {
   TextLayer,
   TextTemplate,
 } from '../domain/types';
-import { parseNames } from '../domain/names';
+import { firstLetter, parseNames } from '../domain/names';
+import { INITIAL_LAYER_ID, resolveElementOrder } from '../domain/layers';
 import { isHexColor } from '../domain/typography';
 import { formatBytes } from '../lib/image';
 import { NAME_ELEMENT_ID } from './ElementProperties';
@@ -124,6 +128,10 @@ export interface PropertiesPanelProps {
   onPatchTextLayer: (id: string, patch: Partial<TextLayer>) => void;
   onPatchImageLayer: (id: string, patch: Partial<ImageLayer>) => void;
   onPatchBackground: (patch: Partial<CardBackground>) => void;
+  onToggleInitialLayer: (enabled: boolean) => void;
+  onToggleShowName: (enabled: boolean) => void;
+  onMoveElement: (id: string, delta: number) => void;
+  onPlaceElement: (sourceId: string, targetId: string) => void;
   onResetConfig: () => void;
   onExport: () => void;
 }
@@ -209,12 +217,19 @@ export function PropertiesPanel({
   onPatchCard,
   onPatchPrint,
   onPatchBackground,
+  onToggleInitialLayer,
+  onToggleShowName,
+  onMoveElement,
+  onPlaceElement,
   onResetConfig,
   onExport,
 }: PropertiesPanelProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const layerImageRef = useRef<HTMLInputElement>(null);
   const [dragOver, setDragOver] = useState(false);
+  const [draggingElementId, setDraggingElementId] = useState<string | null>(
+    null,
+  );
   const parsed = parseNames(config.namesText);
   const relaxedIssues = prepared.issues.filter((entry) =>
     entry.code.startsWith('margin-relaxed'),
@@ -224,6 +239,69 @@ export function PropertiesPanel({
 
   const meta = PANEL_ITEMS.find((entry) => entry.id === panel) ?? PANEL_ITEMS[0];
   const floating = panel === 'textos';
+
+  // The list is shown front-to-back so the first row matches what is painted
+  // on top of the card. `elementOrder` itself is stored back-to-front.
+  const displayElements = [...resolveElementOrder(config)]
+    .reverse()
+    .filter(
+      (id) =>
+        (id !== NAME_ELEMENT_ID || config.showName) &&
+        (id !== INITIAL_LAYER_ID || config.showInitial),
+    )
+    .map((id) => {
+      if (id === NAME_ELEMENT_ID) {
+        return {
+          id,
+          label: 'Nombre',
+          moveLabel: 'Nombre',
+          icon: <Users size={14} />,
+          meta: prepared.names[0] ?? 'María',
+          removeLabel: null as string | null,
+          onRemove: null as (() => void) | null,
+        };
+      }
+      if (id === INITIAL_LAYER_ID) {
+        return {
+          id,
+          label: 'Inicial de nombre',
+          moveLabel: 'Inicial de nombre',
+          icon: <CaseSensitive size={14} />,
+          meta: firstLetter(prepared.names[0] ?? 'María'),
+          removeLabel: 'Quitar Inicial de nombre',
+          onRemove: () => onRemoveLayer(INITIAL_LAYER_ID),
+        };
+      }
+      const textLayer = config.extraTexts.find((layer) => layer.id === id);
+      if (textLayer) {
+        const textLabel = textLayer.text.trim() || 'vacío';
+        return {
+          id,
+          label: 'Texto',
+          moveLabel: `texto ${textLabel}`,
+          icon: <Type size={14} />,
+          meta: textLabel,
+          removeLabel: `Quitar texto ${textLayer.text || 'vacío'}`,
+          onRemove: () => onRemoveLayer(textLayer.id),
+        };
+      }
+      const imageIndex = config.extraImages.findIndex((layer) => layer.id === id);
+      const imageLayer = imageIndex >= 0 ? config.extraImages[imageIndex] : null;
+      if (imageLayer) {
+        const number = imageIndex + 1;
+        return {
+          id,
+          label: `Imagen ${number}`,
+          moveLabel: `imagen ${number}`,
+          icon: <ImageIcon size={14} />,
+          meta: `${Math.round(imageLayer.widthMm)} × ${Math.round(imageLayer.heightMm)} mm`,
+          removeLabel: `Quitar imagen ${number}`,
+          onRemove: () => onRemoveLayer(imageLayer.id),
+        };
+      }
+      return null;
+    })
+    .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
 
   function openPicker() {
     inputRef.current?.click();
@@ -568,80 +646,90 @@ export function PropertiesPanel({
                 role="list"
                 aria-label="Elementos de la tarjeta"
               >
-                <div className="element-row-wrap">
-                  <button
-                    type="button"
-                    role="listitem"
-                    className={`element-row${
-                      selectedId === NAME_ELEMENT_ID ? ' is-selected' : ''
-                    }`}
-                    onClick={() => onSelect(NAME_ELEMENT_ID)}
-                  >
-                    <Users size={14} />
-                    <span className="element-name">Nombre</span>
-                    <span className="element-meta">
-                      {prepared.names[0] ?? 'María'}
-                    </span>
-                  </button>
-                </div>
-                {config.extraTexts.map((layer) => (
-                  <div className="element-row-wrap" key={layer.id}>
-                    <button
-                      type="button"
-                      role="listitem"
-                      className={`element-row${
-                        selectedId === layer.id ? ' is-selected' : ''
-                      }`}
-                      onClick={() => onSelect(layer.id)}
+                {displayElements.map((entry, index) => {
+                  const isFirst = index === 0;
+                  const isLast = index === displayElements.length - 1;
+                  const isDragging = draggingElementId === entry.id;
+                  return (
+                    <div
+                      className={`element-row-wrap${isDragging ? ' is-dragging' : ''}`}
+                      key={entry.id}
+                      draggable
+                      onDragStart={(event) => {
+                        setDraggingElementId(entry.id);
+                        event.dataTransfer?.setData('text/plain', entry.id);
+                        if (event.dataTransfer) {
+                          event.dataTransfer.effectAllowed = 'move';
+                        }
+                      }}
+                      onDragOver={(event) => {
+                        event.preventDefault();
+                      }}
+                      onDrop={(event) => {
+                        event.preventDefault();
+                        const sourceId =
+                          draggingElementId ??
+                          event.dataTransfer?.getData('text/plain') ??
+                          null;
+                        setDraggingElementId(null);
+                        if (sourceId && sourceId !== entry.id) {
+                          onPlaceElement(sourceId, entry.id);
+                        }
+                      }}
+                      onDragEnd={() => setDraggingElementId(null)}
                     >
-                      <Type size={14} />
-                      <span className="element-name">Texto</span>
-                      <span className="element-meta">
-                        {layer.text.trim() || 'vacío'}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      className="element-remove"
-                      aria-label={`Quitar texto ${layer.text || 'vacío'}`}
-                      onClick={() => onRemoveLayer(layer.id)}
-                    >
-                      <Trash2 size={13} />
-                    </button>
-                  </div>
-                ))}
-                {config.extraImages.map((layer, index) => (
-                  <div className="element-row-wrap" key={layer.id}>
-                    <button
-                      type="button"
-                      role="listitem"
-                      className={`element-row${
-                        selectedId === layer.id ? ' is-selected' : ''
-                      }`}
-                      onClick={() => onSelect(layer.id)}
-                    >
-                      <ImageIcon size={14} />
-                      <span className="element-name">Imagen {index + 1}</span>
-                      <span className="element-meta">
-                        {Math.round(layer.widthMm)} ×{' '}
-                        {Math.round(layer.heightMm)} mm
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      className="element-remove"
-                      aria-label={`Quitar imagen ${index + 1}`}
-                      onClick={() => onRemoveLayer(layer.id)}
-                    >
-                      <Trash2 size={13} />
-                    </button>
-                  </div>
-                ))}
+                      <button
+                        type="button"
+                        role="listitem"
+                        className={`element-row${
+                          selectedId === entry.id ? ' is-selected' : ''
+                        }`}
+                        onClick={() => onSelect(entry.id)}
+                      >
+                        {entry.icon}
+                        <span className="element-name">{entry.label}</span>
+                        <span className="element-meta">{entry.meta}</span>
+                      </button>
+                      <div className="element-reorder">
+                        <button
+                          type="button"
+                          className="element-move"
+                          aria-label={`Subir ${entry.moveLabel}`}
+                          title="Subir (traer al frente)"
+                          disabled={isFirst}
+                          onClick={() => onMoveElement(entry.id, 1)}
+                        >
+                          <ChevronUp size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          className="element-move"
+                          aria-label={`Bajar ${entry.moveLabel}`}
+                          title="Bajar (enviar al fondo)"
+                          disabled={isLast}
+                          onClick={() => onMoveElement(entry.id, -1)}
+                        >
+                          <ChevronDown size={13} />
+                        </button>
+                      </div>
+                      {entry.onRemove ? (
+                        <button
+                          type="button"
+                          className="element-remove"
+                          aria-label={entry.removeLabel ?? undefined}
+                          onClick={entry.onRemove}
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      ) : null}
+                    </div>
+                  );
+                })}
               </div>
               <p className="field-hint">
-                Añade textos e imágenes con los iconos de la barra de la tarjeta
-                modelo. Sus propiedades aparecen en la barra lateral de la
-                tarjeta al seleccionarlos.
+                Arrastra o usa las flechas para cambiar el orden: la primera fila
+                queda delante en la tarjeta. Añade textos e imágenes con los
+                iconos de la barra de la tarjeta modelo.
               </p>
               <input
                 ref={layerImageRef}
@@ -665,6 +753,46 @@ export function PropertiesPanel({
           ) : null}
 
           {panel === 'nombres' ? (
+            <>
+            <Group title="Opciones de nombres" icon={<Type size={13} />}>
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  className="checkbox-input"
+                  checked={config.showName}
+                  onChange={(event) =>
+                    onToggleShowName(event.target.checked)
+                  }
+                />
+                <span className="checkbox-copy">
+                  <span className="checkbox-label">Mostrar nombre</span>
+                  <span className="checkbox-desc">
+                    Dibuja el nombre completo en cada tarjeta. Si lo desactivas,
+                    solo se mostrarán los demás elementos.
+                  </span>
+                </span>
+              </label>
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  className="checkbox-input"
+                  checked={config.showInitial}
+                  onChange={(event) =>
+                    onToggleInitialLayer(event.target.checked)
+                  }
+                />
+                <span className="checkbox-copy">
+                  <span className="checkbox-label">
+                    Mostrar Inicial de nombre
+                  </span>
+                  <span className="checkbox-desc">
+                    Muestra una capa separada con la primera letra de cada
+                    nombre, por ejemplo «M» para María. Al ocultarla conserva su
+                    fuente, tamaño, color y posición.
+                  </span>
+                </span>
+              </label>
+            </Group>
             <Group
               title="Lista de nombres"
               icon={<Users size={13} />}
@@ -709,6 +837,7 @@ export function PropertiesPanel({
                 </div>
               ) : null}
             </Group>
+            </>
           ) : null}
 
           {panel === 'exportar' ? (

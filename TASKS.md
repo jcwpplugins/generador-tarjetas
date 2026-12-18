@@ -207,6 +207,23 @@ hasta que el usuario revise.
       tarjeta y de transparencia.
 - [x] `npm test` verde.
 
+### T9.8 · Visibilidad, orden, Times New Roman y centrado — HECHA
+
+- [x] **Mostrar nombre** y **Mostrar Inicial de nombre** conservan propiedades,
+  capa y orden al ocultar y volver a mostrar; quitar la inicial sí la elimina.
+- [x] Orden de apilado configurable para todos los elementos, aplicado en lista,
+  editor, vista previa y PDF.
+- [x] Times New Roman con cortes reales regular, negrita, cursiva y negrita cursiva.
+- [x] Botones de centrado horizontal y vertical para nombre, inicial, texto e
+  imagen, con flags persistentes por eje (`centerX`/`centerY`), estado visual
+  activo y geometría basada en la caja de tinta real del glifo/texto con rotación.
+- [x] El centrado se recalcula al cambiar tarjeta, tamaño, fuente, texto o rotación
+  y se desactiva solo el eje movido manualmente (arrastre, teclado o X/Y).
+- [x] Marco de selección de la inicial ajustado a la caja real de la letra.
+- [x] Pruebas de regresión de centrado con iniciales distintas, flags, coherencia
+  editor/vista previa/PDF y desactivación al mover.
+- [x] `npx tsc --noEmit`, `npm test` (176 pruebas) y `npm run build` en verde.
+
 ## Trabajo futuro (fuera de alcance)
 
 - [ ] Otros tamaños de papel (Carta, Legal, A5).

@@ -9,6 +9,8 @@ import {
   Italic,
   Maximize,
   Move,
+  MoveHorizontal,
+  MoveVertical,
   Palette,
   Pencil,
   RotateCw,
@@ -18,15 +20,29 @@ import {
 } from 'lucide-react';
 import type {
   AppConfig,
+  FontMetrics,
   ImageLayer,
   TextLayer,
   TextTemplate,
 } from '../domain/types';
 import {
+  centerTemplateX,
+  centerTemplateY,
   fontSupportsBold,
   fontSupportsItalic,
   isHexColor,
 } from '../domain/typography';
+import {
+  INITIAL_LAYER_ID,
+  centerImageLayerX,
+  centerImageLayerY,
+  centerTextLayerX,
+  centerTextLayerY,
+  fontKey,
+  resolveImageLayerPosition,
+  resolveTextLayerPosition,
+} from '../domain/layers';
+import { roundMm } from '../domain/geometry';
 import { FontPicker } from './FontPicker';
 import { NumberField, RangeField, TextField } from './ui';
 
@@ -147,6 +163,10 @@ function StyleToggles({
 export interface ElementPropertiesProps {
   config: AppConfig;
   selectedId: string | null;
+  sampleText: string;
+  sampleInitialText: string;
+  templateMetrics: FontMetrics | null;
+  layerMetrics: Record<string, FontMetrics>;
   onPatchTemplate: (patch: Partial<TextTemplate>) => void;
   onPatchTextLayer: (id: string, patch: Partial<TextLayer>) => void;
   onPatchImageLayer: (id: string, patch: Partial<ImageLayer>) => void;
@@ -161,17 +181,28 @@ export interface ElementPropertiesProps {
 export function ElementProperties({
   config,
   selectedId,
+  sampleText,
+  sampleInitialText,
+  templateMetrics,
+  layerMetrics,
   onPatchTemplate,
   onPatchTextLayer,
   onPatchImageLayer,
   onRemoveLayer,
   onResetTemplate,
 }: ElementPropertiesProps) {
-  const textLayer =
-    config.extraTexts.find((layer) => layer.id === selectedId) ?? null;
+  const isInitial = config.showInitial && selectedId === INITIAL_LAYER_ID;
+  const textLayer = isInitial
+    ? config.initialLayer
+    : config.extraTexts.find((layer) => layer.id === selectedId) ?? null;
   const imageLayer =
     config.extraImages.find((layer) => layer.id === selectedId) ?? null;
-  const isName = selectedId === NAME_ELEMENT_ID;
+  const isName = config.showName && selectedId === NAME_ELEMENT_ID;
+  const textLayerText = isInitial ? sampleInitialText : textLayer?.text ?? '';
+  const textLayerFontMetrics = textLayer
+    ? layerMetrics[fontKey(textLayer.fontFamily, textLayer.bold, textLayer.italic)] ??
+      null
+    : null;
   const isImage = imageLayer !== null;
   const rail = isImage ? IMAGE_PROPS : TEXT_PROPS;
   const [activeProp, setActiveProp] = useState<PropId>(
@@ -197,6 +228,144 @@ export function ElementProperties({
   const activeLabel =
     rail.find((item) => item.id === activeId)?.label ?? 'Propiedades';
   const template = config.template;
+  const centerXActive = imageLayer
+    ? imageLayer.centerX === true
+    : textLayer
+      ? textLayer.centerX === true
+      : template.centerX === true;
+  const centerYActive = imageLayer
+    ? imageLayer.centerY === true
+    : textLayer
+      ? textLayer.centerY === true
+      : template.centerY === true;
+
+  const effectiveImagePosition = imageLayer
+    ? resolveImageLayerPosition(imageLayer, config.card)
+    : null;
+  const effectiveTextPosition = textLayer
+    ? resolveTextLayerPosition(
+        textLayer,
+        textLayerText,
+        config.card,
+        textLayerFontMetrics,
+      )
+    : null;
+  const displayX = imageLayer
+    ? effectiveImagePosition!.xMm
+    : textLayer
+      ? effectiveTextPosition!.xMm
+      : template.centerX
+        ? centerTemplateX(template, sampleText, config.card, templateMetrics)
+        : template.xMm;
+  const displayY = imageLayer
+    ? effectiveImagePosition!.yMm
+    : textLayer
+      ? effectiveTextPosition!.yMm
+      : template.centerY
+        ? centerTemplateY(template, sampleText, config.card, templateMetrics)
+        : template.yMm;
+
+  function centerHorizontally() {
+    if (imageLayer) {
+      onPatchImageLayer(imageLayer.id, {
+        centerX: !centerXActive,
+        xMm: roundMm(centerImageLayerX(imageLayer, config.card)),
+      });
+      return;
+    }
+    if (textLayer) {
+      onPatchTextLayer(textLayer.id, {
+        centerX: !centerXActive,
+        xMm: roundMm(
+          centerTextLayerX(
+            textLayer,
+            textLayerText,
+            config.card,
+            textLayerFontMetrics,
+          ),
+        ),
+      });
+      return;
+    }
+    onPatchTemplate({
+      centerX: !centerXActive,
+      xMm: roundMm(
+        centerTemplateX(template, sampleText, config.card, templateMetrics),
+      ),
+    });
+  }
+
+  function centerVertically() {
+    if (imageLayer) {
+      onPatchImageLayer(imageLayer.id, {
+        centerY: !centerYActive,
+        yMm: roundMm(centerImageLayerY(imageLayer, config.card)),
+      });
+      return;
+    }
+    if (textLayer) {
+      onPatchTextLayer(textLayer.id, {
+        centerY: !centerYActive,
+        yMm: roundMm(
+          centerTextLayerY(
+            textLayer,
+            textLayerText,
+            config.card,
+            textLayerFontMetrics,
+          ),
+        ),
+      });
+      return;
+    }
+    onPatchTemplate({
+      centerY: !centerYActive,
+      yMm: roundMm(
+        centerTemplateY(template, sampleText, config.card, templateMetrics),
+      ),
+    });
+  }
+
+  function renderCenterButtons() {
+    return (
+      <div className="control-block">
+        <span className="field-label">Centrar en la tarjeta</span>
+        <div className="button-grid">
+          <button
+            type="button"
+            className={`btn btn-sm ${
+              centerXActive ? 'btn-primary is-active' : 'btn-secondary'
+            }`}
+            aria-label="Centrar horizontalmente"
+            aria-pressed={centerXActive}
+            title={
+              centerXActive
+                ? 'Centrado horizontal activo: pulsa para desactivarlo'
+                : 'Centrar horizontalmente'
+            }
+            onClick={centerHorizontally}
+          >
+            <MoveHorizontal size={14} /> Horizontal
+          </button>
+          <button
+            type="button"
+            className={`btn btn-sm ${
+              centerYActive ? 'btn-primary is-active' : 'btn-secondary'
+            }`}
+            aria-label="Centrar verticalmente"
+            aria-pressed={centerYActive}
+            title={
+              centerYActive
+                ? 'Centrado vertical activo: pulsa para desactivarlo'
+                : 'Centrar verticalmente'
+            }
+            onClick={centerVertically}
+          >
+            <MoveVertical size={14} /> Vertical
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   function renderControl() {
     if (isImage && imageLayer) {
@@ -284,30 +453,47 @@ export function ElementProperties({
         );
       }
       return (
-        <div className="two-col">
-          <NumberField
-            label="Posición X"
-            value={imageLayer.xMm}
-            onChange={(value) =>
-              onPatchImageLayer(imageLayer.id, { xMm: value })
-            }
-            step={0.5}
-            unit="mm"
-          />
-          <NumberField
-            label="Posición Y"
-            value={imageLayer.yMm}
-            onChange={(value) =>
-              onPatchImageLayer(imageLayer.id, { yMm: value })
-            }
-            step={0.5}
-            unit="mm"
-          />
-        </div>
+        <>
+          <div className="two-col">
+            <NumberField
+              label="Posición X"
+              value={roundMm(displayX)}
+              onChange={(value) =>
+                onPatchImageLayer(imageLayer.id, {
+                  xMm: value,
+                  centerX: false,
+                })
+              }
+              step={0.5}
+              unit="mm"
+            />
+            <NumberField
+              label="Posición Y"
+              value={roundMm(displayY)}
+              onChange={(value) =>
+                onPatchImageLayer(imageLayer.id, {
+                  yMm: value,
+                  centerY: false,
+                })
+              }
+              step={0.5}
+              unit="mm"
+            />
+          </div>
+          {renderCenterButtons()}
+        </>
       );
     }
 
     if (activeId === 'contenido') {
+      if (isInitial) {
+        return (
+          <p className="field-hint">
+            La inicial es la primera letra de cada nombre y cambia en cada
+            tarjeta desde la lista de nombres.
+          </p>
+        );
+      }
       return textLayer ? (
         <TextField
           label="Contenido"
@@ -442,15 +628,19 @@ export function ElementProperties({
         <div className="two-col">
           <NumberField
             label="Posición X"
-            value={textLayer.xMm}
-            onChange={(value) => onPatchTextLayer(textLayer.id, { xMm: value })}
+            value={roundMm(displayX)}
+            onChange={(value) =>
+              onPatchTextLayer(textLayer.id, { xMm: value, centerX: false })
+            }
             step={0.5}
             unit="mm"
           />
           <NumberField
             label="Posición Y"
-            value={textLayer.yMm}
-            onChange={(value) => onPatchTextLayer(textLayer.id, { yMm: value })}
+            value={roundMm(displayY)}
+            onChange={(value) =>
+              onPatchTextLayer(textLayer.id, { yMm: value, centerY: false })
+            }
             step={0.5}
             unit="mm"
           />
@@ -464,21 +654,26 @@ export function ElementProperties({
           step={1}
           unit="°"
         />
+        {renderCenterButtons()}
       </>
     ) : (
       <>
         <div className="two-col">
           <NumberField
             label="Posición X"
-            value={template.xMm}
-            onChange={(value) => onPatchTemplate({ xMm: value })}
+            value={roundMm(displayX)}
+            onChange={(value) =>
+              onPatchTemplate({ xMm: value, centerX: false })
+            }
             step={0.5}
             unit="mm"
           />
           <NumberField
             label="Posición Y"
-            value={template.yMm}
-            onChange={(value) => onPatchTemplate({ yMm: value })}
+            value={roundMm(displayY)}
+            onChange={(value) =>
+              onPatchTemplate({ yMm: value, centerY: false })
+            }
             step={0.5}
             unit="mm"
           />
@@ -490,6 +685,7 @@ export function ElementProperties({
           step={1}
           unit="°"
         />
+        {renderCenterButtons()}
       </>
     );
   }
@@ -527,10 +723,23 @@ export function ElementProperties({
         <button
           type="button"
           className="card-prop-btn is-danger"
-          aria-label={isImage ? 'Quitar esta imagen' : 'Quitar este texto'}
-          title={isImage ? 'Quitar esta imagen' : 'Quitar este texto'}
+          aria-label={
+            isImage
+              ? 'Quitar esta imagen'
+              : isInitial
+                ? 'Quitar Inicial de nombre'
+                : 'Quitar este texto'
+          }
+          title={
+            isImage
+              ? 'Quitar esta imagen'
+              : isInitial
+                ? 'Quitar Inicial de nombre'
+                : 'Quitar este texto'
+          }
           onClick={() => {
             if (isImage && imageLayer) onRemoveLayer(imageLayer.id);
+            else if (isInitial) onRemoveLayer(INITIAL_LAYER_ID);
             else if (textLayer) onRemoveLayer(textLayer.id);
             else onResetTemplate();
           }}

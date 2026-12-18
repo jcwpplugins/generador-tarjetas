@@ -24,6 +24,7 @@ import {
   fontSupportsItalic,
   isHexColor,
 } from './typography';
+import { defaultElementOrder, INITIAL_LAYER_ID } from './layers';
 
 /**
  * Local persistence of the document configuration.
@@ -157,6 +158,8 @@ function sanitizeTemplate(raw: unknown, card: CardSize): TextTemplate {
     minFontSizePt: base.minFontSizePt,
     allowOverflow: false,
     opacity: clampNumber(raw.opacity, base.opacity, 0, 1),
+    centerX: bool(raw.centerX, base.centerX ?? false),
+    centerY: bool(raw.centerY, base.centerY ?? false),
   };
 }
 
@@ -189,7 +192,17 @@ function sanitizeTextLayer(raw: unknown): TextLayer | null {
     xMm: clampNumber(raw.xMm, 0, -1000, 1000),
     yMm: clampNumber(raw.yMm, 0, -1000, 1000),
     opacity: clampNumber(raw.opacity, 1, 0, 1),
+    centerX: bool(raw.centerX, false),
+    centerY: bool(raw.centerY, false),
   };
+}
+
+/** Rebuilds the optional initial layer; broken or missing data disables it. */
+function sanitizeInitialLayer(raw: unknown): TextLayer | null {
+  if (!isRecord(raw)) return null;
+  const layer = sanitizeTextLayer({ ...raw, id: INITIAL_LAYER_ID });
+  if (!layer) return null;
+  return { ...layer, id: INITIAL_LAYER_ID, text: '' };
 }
 
 /** Sanitises one decorative image layer; broken entries are dropped. */
@@ -214,6 +227,8 @@ function sanitizeImageLayer(raw: unknown): ImageLayer | null {
     flipX: raw.flipX === true,
     flipY: raw.flipY === true,
     opacity: clampNumber(raw.opacity, 1, 0, 1),
+    centerX: bool(raw.centerX, false),
+    centerY: bool(raw.centerY, false),
   };
 }
 
@@ -282,6 +297,38 @@ export function sanitizeConfig(raw: unknown): AppConfig {
       ? (raw.fitMode as FitMode)
       : defaults.fitMode;
 
+  const showName = bool(raw.showName, defaults.showName);
+  const initialLayer = sanitizeInitialLayer(raw.initialLayer);
+  // Older payloads had no showInitial flag: an existing initial layer meant
+  // it was enabled. Current payloads keep the layer while hidden.
+  const showInitial = initialLayer
+    ? bool(raw.showInitial, true)
+    : false;
+  const extraTexts = sanitizeLayerList(raw.extraTexts, sanitizeTextLayer);
+  const extraImages = sanitizeLayerList(raw.extraImages, sanitizeImageLayer);
+  const validIds = new Set(
+    defaultElementOrder({ showName, initialLayer, extraTexts, extraImages }),
+  );
+  let elementOrder: string[];
+  if (Array.isArray(raw.elementOrder)) {
+    const seen = new Set<string>();
+    elementOrder = [];
+    for (const entry of raw.elementOrder) {
+      if (typeof entry !== 'string' || !validIds.has(entry) || seen.has(entry)) {
+        continue;
+      }
+      seen.add(entry);
+      elementOrder.push(entry);
+    }
+  } else {
+    elementOrder = defaultElementOrder({
+      showName,
+      initialLayer,
+      extraTexts,
+      extraImages,
+    });
+  }
+
   return {
     image: sanitizeImage(raw.image),
     card,
@@ -292,8 +339,12 @@ export function sanitizeConfig(raw: unknown): AppConfig {
       typeof raw.namesText === 'string'
         ? raw.namesText.slice(0, MAX_NAMES_TEXT_CHARS)
         : defaults.namesText,
-    extraTexts: sanitizeLayerList(raw.extraTexts, sanitizeTextLayer),
-    extraImages: sanitizeLayerList(raw.extraImages, sanitizeImageLayer),
+    showName,
+    showInitial,
+    initialLayer,
+    elementOrder,
+    extraTexts,
+    extraImages,
     cardBackground: sanitizeCardBackground(raw.cardBackground),
   };
 }

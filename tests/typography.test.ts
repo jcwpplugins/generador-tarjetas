@@ -1,19 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import {
+  centerTemplateX,
+  centerTemplateY,
   clamp,
   createDefaultTemplate,
+  fontAssetPath,
   fontFileName,
   fontSupportsBold,
   fontSupportsItalic,
   FONT_CATALOG,
   isHexColor,
+  measureTextInk,
   parseHexColor,
   resolveText,
   textWidthMm,
 } from '../src/domain/typography';
-import { imageFitRect } from '../src/domain/geometry';
+import { imageFitRect, rotatedTextBoxCenterOffset } from '../src/domain/geometry';
 import type { FontMetrics, TextTemplate } from '../src/domain/types';
-import { FONT_FAMILIES } from '../src/domain/types';
+import { FONT_FAMILIES, PT_TO_MM } from '../src/domain/types';
 
 const metrics: FontMetrics = {
   unitsPerEm: 1000,
@@ -191,6 +195,136 @@ describe('anchor and baseline geometry', () => {
     expect(t.maxWidthMm).toBeNull();
     expect(t.fontSizePt).toBe(18);
   });
+
+  it('computes centring anchors for every alignment', () => {
+    const width = textWidthMm('AB', 18, metrics); // 6.35 mm
+    const height = 18 * PT_TO_MM; // 6.35 mm (ascent 800 + descent 200)
+    expect(centerTemplateX(template({ hAlign: 'left' }), 'AB', card, metrics))
+      .toBeCloseTo((100 - width) / 2, 5);
+    expect(centerTemplateX(template({ hAlign: 'center' }), 'AB', card, metrics))
+      .toBeCloseTo(50, 5);
+    expect(centerTemplateX(template({ hAlign: 'right' }), 'AB', card, metrics))
+      .toBeCloseTo((100 + width) / 2, 5);
+    expect(centerTemplateY(template({ vAlign: 'top' }), 'AB', card, metrics))
+      .toBeCloseTo((100 - height) / 2, 5);
+    expect(centerTemplateY(template({ vAlign: 'middle' }), 'AB', card, metrics))
+      .toBeCloseTo(50, 5);
+    expect(centerTemplateY(template({ vAlign: 'bottom' }), 'AB', card, metrics))
+      .toBeCloseTo((100 + height) / 2, 5);
+  });
+
+  it('centres the rotated visual box of the name template', () => {
+    const rotated = template({
+      hAlign: 'center',
+      vAlign: 'middle',
+      rotationDeg: 90,
+    });
+    const resolved = resolveText(
+      'AB',
+      {
+        ...rotated,
+        xMm: centerTemplateX(rotated, 'AB', card, metrics),
+        yMm: centerTemplateY(rotated, 'AB', card, metrics),
+      },
+      card,
+      { metrics },
+    );
+    const offset = rotatedTextBoxCenterOffset(
+      {
+        widthMm: resolved.widthMm,
+        ascentMm: resolved.ascentMm,
+        descentMm: resolved.descentMm,
+      },
+      rotated.rotationDeg,
+    );
+    // resolveText places the box pivot at leftMm/baselineYmm; the rotated
+    // box centre is that pivot plus the rotated offset.
+    expect(resolved.leftMm + offset.dxMm).toBeCloseTo(50, 5);
+    expect(resolved.baselineYmm + offset.dyMm).toBeCloseTo(50, 5);
+  });
+});
+
+describe('painted ink bounds and persistent centring', () => {
+  const glyphBoxes: Record<string, { minX: number; minY: number; maxX: number; maxY: number }> = {
+    C: { minX: 55, minY: -15, maxX: 465, maxY: 710 },
+    J: { minX: -35, minY: -130, maxX: 420, maxY: 730 },
+    I: { minX: 170, minY: 0, maxX: 330, maxY: 690 },
+  };
+  const inkMetrics: FontMetrics = {
+    unitsPerEm: 1000,
+    ascent: 800,
+    descent: -200,
+    advanceWidthUnits: (text: string) => Array.from(text).length * 500,
+    textBoundsUnits: (text: string) => glyphBoxes[text] ?? null,
+  };
+
+  it('uses real glyph ink bounds when available and falls back otherwise', () => {
+    const ink = measureTextInk('I', 18, inkMetrics);
+    const scale = (18 * PT_TO_MM) / 1000;
+    expect(ink.inkBased).toBe(true);
+    expect(ink.minXMm).toBeCloseTo(170 * scale, 6);
+    expect(ink.maxXMm).toBeCloseTo(330 * scale, 6);
+    expect(ink.minYMm).toBeCloseTo(-690 * scale, 6);
+    expect(ink.maxYMm).toBeCloseTo(0, 6);
+    expect(ink.widthMm).toBeCloseTo(160 * scale, 6);
+    expect(ink.heightMm).toBeCloseTo(690 * scale, 6);
+
+    const fallback = measureTextInk('I', 18, metrics);
+    expect(fallback.inkBased).toBe(false);
+    expect(fallback.minXMm).toBe(0);
+    expect(fallback.widthMm).toBeCloseTo(textWidthMm('I', 18, metrics), 6);
+    expect(fallback.heightMm).toBeCloseTo((1.0 * 18 * PT_TO_MM), 6);
+  });
+
+  it('centres the real ink box of different glyphs with persistent flags', () => {
+    for (const letter of ['C', 'J', 'I']) {
+      const resolved = resolveText(
+        letter,
+        template({ centerX: true, centerY: true, xMm: 3, yMm: 7 }),
+        card,
+        { metrics: inkMetrics },
+      );
+      const ink = measureTextInk(letter, resolved.fontSizePt, inkMetrics);
+      expect(resolved.leftMm + ink.centerXMm).toBeCloseTo(50, 6);
+      expect(resolved.baselineYmm + ink.centerYMm).toBeCloseTo(50, 6);
+      expect(resolved.inkWidthMm).toBeCloseTo(ink.widthMm, 6);
+      expect(resolved.inkHeightMm).toBeCloseTo(ink.heightMm, 6);
+    }
+  });
+
+  it('centres each axis independently and recomputes when text or rotation changes', () => {
+    const onlyX = template({ centerX: true, centerY: false, xMm: 3, yMm: 70 });
+    const first = resolveText('J', onlyX, card, { metrics: inkMetrics });
+    const firstInk = measureTextInk('J', 18, inkMetrics);
+    expect(first.leftMm + firstInk.centerXMm).toBeCloseTo(50, 6);
+    // Vertical centring is off, so the anchor stays at its configured Y.
+    expect(first.anchorYmm).toBeCloseTo(70, 6);
+
+    const widerCard = { widthMm: 120, heightMm: 80 };
+    const movedCard = resolveText('C', onlyX, widerCard, { metrics: inkMetrics });
+    const movedInk = measureTextInk('C', 18, inkMetrics);
+    expect(movedCard.leftMm + movedInk.centerXMm).toBeCloseTo(60, 6);
+    expect(movedCard.anchorYmm).toBeCloseTo(70, 6);
+
+    const rotated = resolveText(
+      'I',
+      template({
+        centerX: true,
+        centerY: true,
+        rotationDeg: 90,
+        hAlign: 'left',
+        vAlign: 'bottom',
+      }),
+      card,
+      { metrics: inkMetrics },
+    );
+    // At 90° the rotated ink box is centred around the baseline-left pivot.
+    const ink = measureTextInk('I', 18, inkMetrics);
+    const dx = ink.centerXMm * 0 - ink.centerYMm * 1;
+    const dy = ink.centerXMm * 1 + ink.centerYMm * 0;
+    expect(rotated.leftMm + dx).toBeCloseTo(50, 6);
+    expect(rotated.baselineYmm + dy).toBeCloseTo(50, 6);
+  });
 });
 
 describe('image fitting', () => {
@@ -240,6 +374,18 @@ describe('colours and fonts', () => {
     expect(fontFileName('inter', true, true)).toBe('inter-700-normal.ttf');
     expect(fontFileName('fruktur', false, true)).toBe('fruktur-400-italic.ttf');
     expect(fontFileName('pacifico', true, false)).toBe('pacifico-400-normal.ttf');
+    expect(fontFileName('times-new-roman', false, false)).toBe(
+      'times-new-roman-400-normal.ttf',
+    );
+    expect(fontFileName('times-new-roman', true, false)).toBe(
+      'times-new-roman-700-normal.ttf',
+    );
+    expect(fontFileName('times-new-roman', false, true)).toBe(
+      'times-new-roman-400-italic.ttf',
+    );
+    expect(fontFileName('times-new-roman', true, true)).toBe(
+      'times-new-roman-700-italic.ttf',
+    );
   });
 
   it('exposes real bold and italic support for every family', () => {
@@ -248,6 +394,18 @@ describe('colours and fonts', () => {
     expect(fontSupportsItalic('fruktur')).toBe(true);
     expect(fontSupportsItalic('inter')).toBe(false);
     expect(FONT_CATALOG['rubik-spray-paint'].label).toBe('Rubik Spray Paint');
-    expect(FONT_FAMILIES).toHaveLength(16);
+    expect(FONT_CATALOG['times-new-roman']).toMatchObject({
+      label: 'Times New Roman',
+      cssName: 'Tarjetas Times New Roman',
+      category: 'Serif',
+      supportsBold: true,
+      supportsItalic: true,
+    });
+    expect(fontSupportsBold('times-new-roman')).toBe(true);
+    expect(fontSupportsItalic('times-new-roman')).toBe(true);
+    expect(fontAssetPath('times-new-roman', true, true)).toBe(
+      '/fonts/google/times-new-roman-700-italic.ttf',
+    );
+    expect(FONT_FAMILIES).toHaveLength(17);
   });
 });

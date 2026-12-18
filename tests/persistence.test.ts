@@ -62,9 +62,28 @@ function customized(): AppConfig {
       xMm: 12.5,
       yMm: 33.25,
       rotationDeg: -15,
+      centerX: true,
+      centerY: false,
     },
     fitMode: 'contain',
     namesText: 'Ana\nLuis',
+    elementOrder: ['name', 'initial'],
+    showInitial: true,
+    initialLayer: {
+      id: 'initial',
+      text: '',
+      fontFamily: 'inter',
+      fontSizePt: 24,
+      color: '#00ff00',
+      bold: false,
+      italic: false,
+      rotationDeg: 0,
+      xMm: 20,
+      yMm: 15,
+      opacity: 1,
+      centerX: true,
+      centerY: true,
+    },
     image: image('data:image/png;base64,AAAA'),
   };
 }
@@ -87,6 +106,38 @@ describe('configuration persistence', () => {
     const loaded = loadPersistedConfig(storage);
     expect(loaded.restored).toBe(true);
     expect(loaded.config).toEqual(config);
+  });
+
+  it('keeps a hidden initial layer and its settings through storage', () => {
+    const storage = new MemoryStorage();
+    const config = customized();
+    config.showInitial = false;
+    const saved = savePersistedConfig(config, storage);
+    expect(saved.ok).toBe(true);
+
+    const loaded = loadPersistedConfig(storage);
+    expect(loaded.config.showInitial).toBe(false);
+    expect(loaded.config.initialLayer).toEqual(config.initialLayer);
+    expect(loaded.config.elementOrder).toContain('initial');
+  });
+
+  it('migrates payloads with an initial layer but no showInitial flag as visible', () => {
+    const storage = new MemoryStorage();
+    const config = customized();
+    const legacy = { ...config } as Record<string, unknown>;
+    delete legacy.showInitial;
+    storage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        savedAt: '2026-01-01T00:00:00.000Z',
+        config: legacy,
+      }),
+    );
+
+    const loaded = loadPersistedConfig(storage);
+    expect(loaded.config.showInitial).toBe(true);
+    expect(loaded.config.initialLayer).toEqual(config.initialLayer);
   });
 
   it('reports a corrupted payload and falls back to the defaults', () => {
@@ -140,6 +191,7 @@ describe('configuration persistence', () => {
     expect(loaded.config.template.autoFit).toBe(false);
     expect(loaded.config.template.allowOverflow).toBe(false);
     expect(loaded.config.fitMode).toBe('cover');
+    expect(loaded.config.initialLayer).toBeNull();
     expect(loaded.config.image).toBeNull();
   });
 

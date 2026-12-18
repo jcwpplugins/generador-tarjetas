@@ -1,4 +1,4 @@
-﻿﻿import * as fontkitModule from '@pdf-lib/fontkit';
+﻿import * as fontkitModule from '@pdf-lib/fontkit';
 import {
   PDFDocument,
   type PDFImage,
@@ -22,7 +22,12 @@ import { MM_TO_PT } from '../domain/types';
 import { imageFitRect, imageTransformAnchor } from '../domain/geometry';
 import { parseHexColor } from '../domain/typography';
 import { issueMessages } from '../domain/document';
-import { fontKey } from '../domain/layers';
+import {
+  INITIAL_LAYER_ID,
+  NAME_ELEMENT_ID,
+  fontKey,
+  resolveElementOrder,
+} from '../domain/layers';
 
 interface GlyphPathCommand {
   command: string;
@@ -273,6 +278,10 @@ export async function createCardPdf({
   const color = parseHexColor(template.color);
   const rotation = ((template.rotationDeg % 360) + 360) % 360;
   const pdfRotation = -rotation;
+  const elementOrder = resolveElementOrder(prepared.config);
+  const imageIndexById = new Map(
+    prepared.config.extraImages.map((layer, index) => [layer.id, index]),
+  );
 
   for (const pageLayout of prepared.layout.pages) {
     const page = pdf.addPage([mm(pageLayout.widthMm), mm(pageLayout.heightMm)]);
@@ -285,7 +294,9 @@ export async function createCardPdf({
         card.text.baselineYmm,
       );
       const textX = mm(card.rect.x + card.text.leftMm);
-      const outline = textOutlinePath(font, card.name);
+      const outline = prepared.config.showName
+        ? textOutlinePath(font, card.name)
+        : '';
       const textScale = card.text.fontSizePt / font.unitsPerEm;
 
       const drawName = () => {
@@ -327,56 +338,99 @@ export async function createCardPdf({
           height: mm(fit.height),
         });
       }
-
-      card.extraImages.forEach((layer, index) => {
-        const embedded = embeddedLayers[index];
-        if (!embedded) return;
-        const anchor = imageTransformAnchor(
-          card.rect.x + layer.xMm,
-          card.rect.y + layer.yMm,
-          layer.widthMm,
-          layer.heightMm,
-          layer.rotationDeg,
-          layer.flipX,
-          layer.flipY,
-          pageLayout.heightMm,
-        );
-        page.drawImage(embedded, {
-          x: mm(anchor.x),
-          y: mm(anchor.y),
-          width: mm(layer.flipX ? -layer.widthMm : layer.widthMm),
-          height: mm(layer.flipY ? -layer.heightMm : layer.heightMm),
-          rotate: degrees(-(((layer.rotationDeg % 360) + 360) % 360)),
-          opacity: layer.opacity,
-        });
-      });
-
-      if (!template.allowOverflow) {
-        drawName();
-      }
       popCardClip(page);
 
-      if (template.allowOverflow) {
-        drawName();
-      }
-
-      // Extra texts always stay inside their card.
-      pushCardClip(page, card, pageLayout.heightMm);
-      for (const layer of card.extraTexts) {
-        if (layer.text.trim().length === 0) continue;
-        const layerOutline = textOutlinePath(layerFont(layer), layer.text);
+      // Every element is painted in the same order shown by the element list,
+      // which is also the order used by the card editor and the SVG preview.
+      for (const id of elementOrder) {
+        if (id === NAME_ELEMENT_ID) {
+          if (!prepared.config.showName) continue;
+          if (!template.allowOverflow) {
+            pushCardClip(page, card, pageLayout.heightMm);
+          }
+          drawName();
+          if (!template.allowOverflow) popCardClip(page);
+          continue;
+        }
+        if (id === INITIAL_LAYER_ID) {
+          const initialLayer = prepared.config.initialLayer;
+          if (!prepared.config.showInitial || !initialLayer || !card.initial) {
+            continue;
+          }
+          const initialFont = layerFont(initialLayer);
+          const initialOutline = textOutlinePath(initialFont, card.initial);
+          if (!initialOutline) continue;
+          const initialColor = parseHexColor(initialLayer.color);
+          const initialPosition = card.initialPosition ?? {
+            xMm: initialLayer.xMm,
+            yMm: initialLayer.yMm,
+          };
+          pushCardClip(page, card, pageLayout.heightMm);
+          page.drawSvgPath(initialOutline, {
+            x: mm(card.rect.x + initialPosition.xMm),
+            y: pagePoint(pageLayout.heightMm, card.rect.y, initialPosition.yMm),
+            scale: initialLayer.fontSizePt / initialFont.unitsPerEm,
+            color: rgb(initialColor.r, initialColor.g, initialColor.b),
+            opacity: initialLayer.opacity,
+            rotate: degrees(
+              -(((initialLayer.rotationDeg % 360) + 360) % 360),
+            ),
+          });
+          popCardClip(page);
+          continue;
+        }
+        const imageIndex = imageIndexById.get(id);
+        if (imageIndex !== undefined) {
+          const layer = card.extraImages.find((entry) => entry.id === id);
+          const embedded = embeddedLayers[imageIndex];
+          if (!layer || !embedded) continue;
+          const imagePosition = prepared.layerPositions[layer.id] ?? {
+            xMm: layer.xMm,
+            yMm: layer.yMm,
+          };
+          const anchor = imageTransformAnchor(
+            card.rect.x + imagePosition.xMm,
+            card.rect.y + imagePosition.yMm,
+            layer.widthMm,
+            layer.heightMm,
+            layer.rotationDeg,
+            layer.flipX,
+            layer.flipY,
+            pageLayout.heightMm,
+          );
+          pushCardClip(page, card, pageLayout.heightMm);
+          page.drawImage(embedded, {
+            x: mm(anchor.x),
+            y: mm(anchor.y),
+            width: mm(layer.flipX ? -layer.widthMm : layer.widthMm),
+            height: mm(layer.flipY ? -layer.heightMm : layer.heightMm),
+            rotate: degrees(-(((layer.rotationDeg % 360) + 360) % 360)),
+            opacity: layer.opacity,
+          });
+          popCardClip(page);
+          continue;
+        }
+        const layer = card.extraTexts.find((entry) => entry.id === id);
+        if (!layer || layer.text.trim().length === 0) continue;
+        const fontForLayer = layerFont(layer);
+        const layerOutline = textOutlinePath(fontForLayer, layer.text);
         if (!layerOutline) continue;
         const layerColor = parseHexColor(layer.color);
+        const textPosition = prepared.layerPositions[layer.id] ?? {
+          xMm: layer.xMm,
+          yMm: layer.yMm,
+        };
+        pushCardClip(page, card, pageLayout.heightMm);
         page.drawSvgPath(layerOutline, {
-          x: mm(card.rect.x + layer.xMm),
-          y: pagePoint(pageLayout.heightMm, card.rect.y, layer.yMm),
-          scale: layer.fontSizePt / layerFont(layer).unitsPerEm,
+          x: mm(card.rect.x + textPosition.xMm),
+          y: pagePoint(pageLayout.heightMm, card.rect.y, textPosition.yMm),
+          scale: layer.fontSizePt / fontForLayer.unitsPerEm,
           color: rgb(layerColor.r, layerColor.g, layerColor.b),
           opacity: layer.opacity,
           rotate: degrees(-(((layer.rotationDeg % 360) + 360) % 360)),
         });
+        popCardClip(page);
       }
-      popCardClip(page);
 
       if (prepared.config.print.cutLines) {
         page.drawRectangle({

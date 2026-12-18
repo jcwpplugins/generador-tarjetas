@@ -1,18 +1,26 @@
 import { computeLayout } from './layout';
-import { parseNames } from './names';
+import { firstLetter, parseNames } from './names';
 import type {
   AppConfig,
   DocumentSummary,
   FontMetrics,
+  LayerPositionMm,
   PreparedDocument,
   ResolvedCard,
   ValidationIssue,
 } from './types';
 import { FONT_FAMILIES, pageInfo } from './types';
+import {
+  fontKey,
+  resolveImageLayerPosition,
+  resolveTextLayerPosition,
+} from './layers';
 import { resolveText, isHexColor } from './typography';
 
 export interface PrepareOptions {
   metrics?: FontMetrics | null;
+  /** Metrics of the extra text/initial layer font variants, keyed by fontKey. */
+  layerMetrics?: Record<string, FontMetrics> | null;
 }
 
 const VALID_FAMILIES = new Set<string>(FONT_FAMILIES);
@@ -377,6 +385,85 @@ export function prepareDocument(
       );
     }
   }
+  const initialLayer = config.showInitial ? config.initialLayer : null;
+  if (initialLayer !== null) {
+    const field = 'initialLayer';
+    if (!VALID_FAMILIES.has(initialLayer.fontFamily)) {
+      issue(
+        issues,
+        'error',
+        'font-invalid',
+        `${field}.fontFamily`,
+        'La familia tipográfica de la capa de inicial no es válida.',
+      );
+    }
+    if (!isHexColor(initialLayer.color)) {
+      issue(
+        issues,
+        'error',
+        'color-invalid',
+        `${field}.color`,
+        'El color de la capa de inicial no es un valor hexadecimal válido.',
+      );
+    }
+    if (
+      !Number.isFinite(initialLayer.fontSizePt) ||
+      initialLayer.fontSizePt <= 0 ||
+      initialLayer.fontSizePt > 500
+    ) {
+      issue(
+        issues,
+        'error',
+        'fontsize-invalid',
+        `${field}.fontSizePt`,
+        'El tamaño de fuente de la capa de inicial debe estar entre 1 y 500 puntos.',
+      );
+    }
+    if (!Number.isFinite(initialLayer.rotationDeg)) {
+      issue(
+        issues,
+        'error',
+        'rotation-invalid',
+        `${field}.rotationDeg`,
+        'La rotación de la capa de inicial debe ser un número.',
+      );
+    }
+    if (
+      !Number.isFinite(initialLayer.opacity) ||
+      initialLayer.opacity < 0 ||
+      initialLayer.opacity > 1
+    ) {
+      issue(
+        issues,
+        'error',
+        'opacity-invalid',
+        `${field}.opacity`,
+        'La transparencia de la capa de inicial debe estar entre 0 y 1.',
+      );
+    }
+    if (!Number.isFinite(initialLayer.xMm) || !Number.isFinite(initialLayer.yMm)) {
+      issue(
+        issues,
+        'error',
+        'position-invalid',
+        field,
+        'Las coordenadas de la capa de inicial deben ser números.',
+      );
+    } else if (
+      initialLayer.xMm < -1e-6 ||
+      initialLayer.yMm < -1e-6 ||
+      initialLayer.xMm > config.card.widthMm + 1e-6 ||
+      initialLayer.yMm > config.card.heightMm + 1e-6
+    ) {
+      issue(
+        issues,
+        'warning',
+        'layers-out-of-card',
+        field,
+        'La capa de inicial queda fuera de los límites de la tarjeta.',
+      );
+    }
+  }
   for (let i = 0; i < config.extraImages.length; i += 1) {
     const layer = config.extraImages[i];
     const field = `extraImages[${i}]`;
@@ -439,11 +526,13 @@ export function prepareDocument(
       : config.card.widthMm;
   let tooWideNames = 0;
   let firstWideName = '';
-  for (const name of names) {
-    const resolved = resolveText(name, template, config.card, { metrics });
-    if (resolved.widthMm > maxWidthMm + 0.01) {
-      tooWideNames += 1;
-      if (!firstWideName) firstWideName = name;
+  if (config.showName) {
+    for (const name of names) {
+      const resolved = resolveText(name, template, config.card, { metrics });
+      if (resolved.widthMm > maxWidthMm + 0.01) {
+        tooWideNames += 1;
+        if (!firstWideName) firstWideName = name;
+      }
     }
   }
   if (tooWideNames > 0) {
@@ -486,15 +575,51 @@ export function prepareDocument(
     }
   }
 
+  const layerMetrics = options.layerMetrics ?? {};
+  const textMetricsFor = (layer: {
+    fontFamily: AppConfig['template']['family'];
+    bold: boolean;
+    italic: boolean;
+  }): FontMetrics | null =>
+    layerMetrics[fontKey(layer.fontFamily, layer.bold, layer.italic)] ?? null;
+
+  // Inherited layers are resolved once because they are identical on every
+  // card; the initial depends on each card's letter and is resolved below.
+  const layerPositions: Record<string, LayerPositionMm> = {};
+  for (const layer of config.extraTexts) {
+    layerPositions[layer.id] = resolveTextLayerPosition(
+      layer,
+      layer.text,
+      config.card,
+      textMetricsFor(layer),
+    );
+  }
+  for (const layer of config.extraImages) {
+    layerPositions[layer.id] = resolveImageLayerPosition(layer, config.card);
+  }
+
   const pages: ResolvedCard[][] = [];
   if (!layout.error) {
     for (const page of layout.pages) {
       const resolvedPage = page.cards.map<ResolvedCard>((card) => {
         const name = names[card.index] ?? '';
+        const initial =
+          config.showInitial && config.initialLayer ? firstLetter(name) : null;
+        const initialPosition =
+          initial !== null && config.initialLayer
+            ? resolveTextLayerPosition(
+                config.initialLayer,
+                initial,
+                config.card,
+                textMetricsFor(config.initialLayer),
+              )
+            : null;
         return {
           ...card,
           name,
           text: resolveText(name, template, config.card, { metrics }),
+          initial,
+          initialPosition,
           // Layers and background are inherited: every card shares the very
           // same design, only the name changes.
           extraTexts: config.extraTexts,
@@ -526,6 +651,7 @@ export function prepareDocument(
     names,
     layout,
     pages,
+    layerPositions,
     issues,
     summary,
     canExport,

@@ -30,7 +30,7 @@ import { PagePreview, PageThumbnails } from './components/PagePreview';
 import { StatusPill } from './components/ui';
 import { createDefaultConfig } from './domain/defaults';
 import { prepareDocument } from './domain/document';
-import { parseNames } from './domain/names';
+import { firstLetter, parseNames } from './domain/names';
 import {
   clearPersistedConfig,
   loadPersistedConfig,
@@ -55,13 +55,20 @@ import type {
 } from './domain/types';
 import { createDefaultTemplate, resolveText } from './domain/typography';
 import {
+  INITIAL_LAYER_ID,
+  NAME_ELEMENT_ID,
   clampImageLayer,
   clampTextLayer,
   createImageLayer,
+  createInitialLayer,
   createTextLayer,
+  moveElementInOrder,
+  placeElementInOrder,
+  resolveElementOrder,
 } from './domain/layers';
 import { sampleName } from './domain/document';
 import { useFontMetrics } from './hooks/useFontMetrics';
+import { useLayerFontMetrics } from './hooks/useLayerFontMetrics';
 import { loadSampleBackground, readImageFile } from './lib/image';
 import { loadFontMetrics } from './fonts/metrics';
 import { buildPdf, downloadBytes, imageFileNameForPdf } from './pdf/exportPdf';
@@ -88,6 +95,8 @@ export default function App() {
   const [showThumbs, setShowThumbs] = useState(true);
   const [toast, setToast] = useState<ToastState | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const restoreNameSelection = useRef(false);
+  const restoreInitialSelection = useRef(false);
   const [panel, setPanel] = useState<PanelId | null>(null);
   const [imageStoreAvailable] = useState(() => isImageStoreAvailable());
   // Nothing is saved until the stored image has been read back; otherwise the
@@ -107,13 +116,15 @@ export default function App() {
     config.template.italic,
   );
   const metrics = fontState.metrics;
+  const layerMetrics = useLayerFontMetrics(config);
 
   const prepared = useMemo(
-    () => prepareDocument(config, { metrics }),
-    [config, metrics],
+    () => prepareDocument(config, { metrics, layerMetrics }),
+    [config, metrics, layerMetrics],
   );
 
   const sample = sampleName(prepared.names);
+  const sampleInitial = firstLetter(sample);
   const sampleResolved = resolveText(sample, config.template, config.card, { metrics });
   const page = prepared.layout.pages[pageIndex];
   const errors = prepared.issues.filter((entry) => entry.severity === 'error');
@@ -253,6 +264,9 @@ export default function App() {
           xMm: round(resolved.anchorXmm),
           yMm: round(resolved.anchorYmm),
         },
+        initialLayer: current.initialLayer
+          ? clampTextLayer(current.initialLayer, nextCard)
+          : null,
         extraTexts: current.extraTexts.map((layer) =>
           clampTextLayer(layer, nextCard),
         ),
@@ -273,6 +287,14 @@ export default function App() {
   function patchTemplate(patch: Partial<TextTemplate>) {
     setConfig((current) => {
       const nextTemplate = { ...current.template, ...patch };
+      // Manual X/Y edits detach that axis from automatic centring. Centring
+      // buttons send the flag explicitly together with the coordinate.
+      if (patch.xMm !== undefined && patch.centerX === undefined) {
+        nextTemplate.centerX = false;
+      }
+      if (patch.yMm !== undefined && patch.centerY === undefined) {
+        nextTemplate.centerY = false;
+      }
       if (
         (patch.xMm !== undefined || patch.yMm !== undefined) &&
         Number.isFinite(nextTemplate.xMm) &&
@@ -297,6 +319,8 @@ export default function App() {
   }
 
   function handleSelect(id: string | null) {
+    restoreNameSelection.current = false;
+    restoreInitialSelection.current = false;
     setSelectedId(id);
     // Selecting on the card never opens the element list; it only closes it.
     setPanel((current) => (current === 'textos' ? null : current));
@@ -309,7 +333,17 @@ export default function App() {
     }
     setPanel(id);
     if (id === 'textos') {
-      setSelectedId((current) => current ?? 'name');
+      setSelectedId((current) => {
+        if (current) return current;
+        // Merely opening the list must not steal the pending selection restore
+        // of a hidden name or initial layer; picking a row selects explicitly.
+        if (restoreNameSelection.current || restoreInitialSelection.current) {
+          return current;
+        }
+        if (config.showName) return NAME_ELEMENT_ID;
+        const order = resolveElementOrder(config);
+        return order[order.length - 1] ?? null;
+      });
     }
   }
 
@@ -328,6 +362,7 @@ export default function App() {
     setConfig((current) => ({
       ...current,
       extraTexts: [...current.extraTexts, layer],
+      elementOrder: [...resolveElementOrder(current), layer.id],
     }));
     handleSelect(layer.id);
   }
@@ -339,6 +374,7 @@ export default function App() {
       setConfig((current) => ({
         ...current,
         extraImages: [...current.extraImages, layer],
+        elementOrder: [...resolveElementOrder(current), layer.id],
       }));
       handleSelect(layer.id);
       setToast({ tone: 'success', message: 'Imagen decorativa añadida.' });
@@ -353,36 +389,173 @@ export default function App() {
     }
   }
 
+  function toggleInitialLayer(enabled: boolean) {
+    // Visibility only: the initial layer keeps its own font, size, colour,
+    // position, rotation, opacity and stacking slot while hidden. Re-enabling
+    // restores that same layer instead of copying the name's style again.
+    if (!enabled) {
+      setConfig((current) => ({ ...current, showInitial: false }));
+      setSelectedId((current) => {
+        if (current !== INITIAL_LAYER_ID) return current;
+        restoreInitialSelection.current = true;
+        return null;
+      });
+      return;
+    }
+
+    const hasLayer = config.initialLayer !== null;
+    if (hasLayer) {
+      setConfig((current) => ({ ...current, showInitial: true }));
+      setSelectedId((current) => {
+        if (current === INITIAL_LAYER_ID) return current;
+        if (current !== null || !restoreInitialSelection.current) return current;
+        restoreInitialSelection.current = false;
+        return INITIAL_LAYER_ID;
+      });
+      return;
+    }
+
+    setConfig((current) => {
+      if (current.initialLayer) return { ...current, showInitial: true };
+      const currentSample = sampleName(parseNames(current.namesText).names);
+      return {
+        ...current,
+        showInitial: true,
+        initialLayer: createInitialLayer(current.card, current.template, {
+          text: firstLetter(currentSample),
+          metrics,
+        }),
+        elementOrder: [...resolveElementOrder(current), INITIAL_LAYER_ID],
+      };
+    });
+    restoreInitialSelection.current = false;
+    setSelectedId(INITIAL_LAYER_ID);
+  }
+
+  function toggleShowName(enabled: boolean) {
+    // Visibility only: the template properties and the name's slot in the
+    // element order stay untouched so re-enabling it restores the same design.
+    setConfig((current) => ({ ...current, showName: enabled }));
+    if (!enabled) {
+      setSelectedId((current) => {
+        if (current !== NAME_ELEMENT_ID) return current;
+        restoreNameSelection.current = true;
+        return null;
+      });
+    } else {
+      setSelectedId((current) => {
+        if (current !== null || !restoreNameSelection.current) return current;
+        restoreNameSelection.current = false;
+        return NAME_ELEMENT_ID;
+      });
+    }
+  }
+
   function removeLayer(id: string) {
+    if (id === INITIAL_LAYER_ID) {
+      restoreInitialSelection.current = false;
+      setConfig((current) => ({
+        ...current,
+        showInitial: false,
+        initialLayer: null,
+        elementOrder: resolveElementOrder(current).filter(
+          (entry) => entry !== INITIAL_LAYER_ID,
+        ),
+      }));
+      setSelectedId((current) =>
+        current === INITIAL_LAYER_ID
+          ? config.showName
+            ? NAME_ELEMENT_ID
+            : null
+          : current,
+      );
+      return;
+    }
     setConfig((current) => ({
       ...current,
       extraTexts: current.extraTexts.filter((layer) => layer.id !== id),
       extraImages: current.extraImages.filter((layer) => layer.id !== id),
+      elementOrder: resolveElementOrder(current).filter(
+        (entry) => entry !== id,
+      ),
     }));
-    setSelectedId((current) => (current === id ? 'name' : current));
+    setSelectedId((current) =>
+      current === id ? (config.showName ? NAME_ELEMENT_ID : null) : current,
+    );
+  }
+
+  function moveElement(id: string, delta: number) {
+    setConfig((current) => ({
+      ...current,
+      elementOrder: moveElementInOrder(
+        resolveElementOrder(current),
+        id,
+        delta,
+      ),
+    }));
+  }
+
+  function placeElement(sourceId: string, targetId: string) {
+    setConfig((current) => ({
+      ...current,
+      elementOrder: placeElementInOrder(
+        resolveElementOrder(current),
+        sourceId,
+        targetId,
+      ),
+    }));
   }
 
   function patchTextLayer(id: string, patch: Partial<TextLayer>) {
-    setConfig((current) => ({
-      ...current,
-      extraTexts: current.extraTexts.map((layer) => {
-        if (layer.id !== id) return layer;
-        return clampTextLayer({ ...layer, ...patch }, current.card);
-      }),
-    }));
+    // Editing a coordinate by hand detaches that axis from automatic centring.
+    const nextPatch: Partial<TextLayer> = { ...patch };
+    if (patch.xMm !== undefined && patch.centerX === undefined) {
+      nextPatch.centerX = false;
+    }
+    if (patch.yMm !== undefined && patch.centerY === undefined) {
+      nextPatch.centerY = false;
+    }
+    setConfig((current) => {
+      if (id === INITIAL_LAYER_ID) {
+        if (!current.initialLayer) return current;
+        return {
+          ...current,
+          initialLayer: clampTextLayer(
+            { ...current.initialLayer, ...nextPatch },
+            current.card,
+          ),
+        };
+      }
+      return {
+        ...current,
+        extraTexts: current.extraTexts.map((layer) => {
+          if (layer.id !== id) return layer;
+          return clampTextLayer({ ...layer, ...nextPatch }, current.card);
+        }),
+      };
+    });
   }
 
   function patchImageLayer(id: string, patch: Partial<ImageLayer>) {
+    const nextPatch: Partial<ImageLayer> = { ...patch };
+    if (patch.xMm !== undefined && patch.centerX === undefined) {
+      nextPatch.centerX = false;
+    }
+    if (patch.yMm !== undefined && patch.centerY === undefined) {
+      nextPatch.centerY = false;
+    }
     setConfig((current) => ({
       ...current,
       extraImages: current.extraImages.map((layer) => {
         if (layer.id !== id) return layer;
-        return clampImageLayer({ ...layer, ...patch }, current.card);
+        return clampImageLayer({ ...layer, ...nextPatch }, current.card);
       }),
     }));
   }
 
   function handleResetConfig() {
+    restoreNameSelection.current = false;
+    restoreInitialSelection.current = false;
     clearPersistedConfig();
     void clearStoredImage();
     lastStoredImage.current = null;
@@ -633,8 +806,10 @@ export default function App() {
               <CardEditor
                 config={config}
                 sampleText={sample}
+                sampleInitialText={sampleInitial}
                 resolved={sampleResolved}
                 metrics={metrics}
+                layerMetrics={layerMetrics}
                 selectedId={selectedId}
                 onSelect={handleSelect}
                 onTemplateChange={patchTemplate}
@@ -857,6 +1032,10 @@ export default function App() {
           onPatchTextLayer={patchTextLayer}
           onPatchImageLayer={patchImageLayer}
           onPatchBackground={patchBackground}
+          onToggleInitialLayer={toggleInitialLayer}
+          onToggleShowName={toggleShowName}
+          onMoveElement={moveElement}
+          onPlaceElement={placeElement}
           onResetConfig={handleResetConfig}
           onExport={handleExport}
         />

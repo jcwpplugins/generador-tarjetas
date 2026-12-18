@@ -96,8 +96,10 @@ Excluido:
 
 ### 4.5 Editor de la tarjeta modelo
 
-- **RF-EDI-1**: familia tipográfica elegida entre 16 Google Fonts, con un selector
-  que muestra cada familia en su propia tipografía.
+- **RF-EDI-1**: familia tipográfica elegida entre 16 Google Fonts y Times New Roman
+  (17 familias), con un selector que muestra cada familia en su propia tipografía y
+  solo habilita los cortes reales disponibles (regular, negrita, cursiva, negrita
+  cursiva).
 - **RF-EDI-2**: tamaño en puntos, color hexadecimal, negrita y cursiva. Negrita y
   cursiva solo se ofrecen si la familia tiene ese corte real; en caso contrario el
   control se deshabilita y el estilo se limpia.
@@ -105,7 +107,13 @@ Excluido:
 - **RF-EDI-4**: las flechas mueven el texto; `Shift` usa pasos mayores.
 - **RF-EDI-5**: X/Y se pueden editar numéricamente en milímetros, dentro del
   desplegable **Posición y rotación**.
-- **RF-EDI-6**: hay acciones para centrar horizontal y verticalmente.
+- **RF-EDI-6**: el desplegable de posición de nombre, inicial, texto e imagen
+  incluye botones para centrar horizontal y verticalmente la caja visual del
+  elemento respecto a la tarjeta, considerando su rotación y la caja de tinta real
+  de su glifo o texto (con métricas por tarjeta en la inicial). El centrado se
+  guarda por eje (`centerX`/`centerY`), muestra su estado activo, se recalcula al
+  cambiar tarjeta, tamaño, fuente, texto o rotación y se desactiva solo el eje
+  movido manualmente con arrastre, teclado o campos X/Y.
 - **RF-EDI-7**: el texto siempre se mantiene dentro de la tarjeta; no hay opción de
   desbordamiento.
 - **RF-EDI-8**: rotación opcional en grados, dentro del mismo desplegable.
@@ -196,6 +204,16 @@ Excluido:
   borde en la vista previa y en el PDF.
 - **RF-CAP-9**: cada capa guarda su transparencia (0–1) y las configuraciones
   antiguas sin ese campo migran a opaca.
+- **RF-CAP-10**: **Mostrar nombre** y **Mostrar Inicial de nombre** solo cambian la
+  visibilidad: conservan las propiedades, la capa y el orden de apilado al ocultar
+  y volver a mostrar. Quitar la inicial desde su inspector sí elimina la capa.
+- **RF-CAP-11**: cada elemento (nombre, inicial, textos e imágenes) ocupa una
+  posición propia en una lista de orden que se puede cambiar con flechas o
+  arrastrando; ese mismo orden de atrás hacia delante se usa en el editor, la vista
+  previa y el PDF.
+- **RF-CAP-12**: la inicial y cada capa de texto usan las métricas reales de su
+  propia fuente y estilo para dibujar su caja en el editor y calcular su centrado,
+  de modo que la letra queda alineada con su marco de selección.
 
 ## 5. Requisitos no funcionales
 
@@ -234,6 +252,11 @@ Excluido:
 | CA-17 | Una imagen fuera de la tarjeta se recorta al borde en el PDF | `pdf.test.ts`, `App.test.tsx` |
 | CA-19 | Una imagen se puede ampliar por encima del tamaño de la tarjeta | `App.test.tsx` |
 | CA-18 | La transparencia de un elemento se aplica en vista previa y PDF | `pdf.test.ts`, `App.test.tsx` |
+| CA-20 | Ocultar y volver a mostrar nombre o inicial conserva propiedades, capa y orden | `App.test.tsx`, `persistence.test.ts` |
+| CA-21 | El orden de elementos se aplica en editor, vista previa y PDF | `App.test.tsx`, `pdf.test.ts` |
+| CA-22 | Los botones de centrado colocan la caja visual de cada elemento en el centro de la tarjeta, mantienen el flag activo por eje y se desactivan al mover manualmente | `layers.test.ts`, `typography.test.ts`, `document.test.ts`, `App.test.tsx`, `pdf.test.ts` |
+| CA-23 | El marco de selección de la inicial coincide con la caja real de la letra | `App.test.tsx`, `layers.test.ts` |
+| CA-24 | Times New Roman ofrece cortes reales regular, negrita, cursiva y negrita cursiva en pantalla y PDF | `App.test.tsx`, `pdf.test.ts` |
 
 ## 7. Casos límite
 

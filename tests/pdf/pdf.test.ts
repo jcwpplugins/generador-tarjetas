@@ -6,7 +6,7 @@ import { createCanvas } from '@napi-rs/canvas';
 import { PDFDict, PDFDocument, PDFName } from 'pdf-lib';
 import { createDefaultConfig } from '../../src/domain/defaults';
 import { prepareDocument } from '../../src/domain/document';
-import { fontKey } from '../../src/domain/layers';
+import { NAME_ELEMENT_ID, fontKey } from '../../src/domain/layers';
 import { FONT_CATALOG, fontAssetPath } from '../../src/domain/typography';
 import { metricsFromBytes } from '../../src/fonts/metrics';
 import { createCardPdf } from '../../src/pdf/createPdf';
@@ -57,11 +57,31 @@ async function buildPdf(config: AppConfig) {
 
 /** Builds a PDF honouring the card background mode and the extra layers. */
 async function buildPdfWithLayers(config: AppConfig) {
-  const prepared = prepareDocument(config, { metrics });
   const layerFonts: Record<string, Uint8Array> = {};
-  for (const layer of config.extraTexts) {
-    layerFonts[fontKey(layer.fontFamily, layer.bold, layer.italic)] = fontBytes;
+  const layerMetrics: Record<string, ReturnType<typeof metricsFromBytes>> = {};
+  const styledLayers = config.initialLayer
+    ? [...config.extraTexts, config.initialLayer]
+    : config.extraTexts;
+  for (const layer of styledLayers) {
+    const key = fontKey(layer.fontFamily, layer.bold, layer.italic);
+    if (!layerFonts[key]) {
+      const variantPath = path.join(
+        root,
+        'public',
+        fontAssetPath(layer.fontFamily, layer.bold, layer.italic).replace(
+          /^\//,
+          '',
+        ),
+      );
+      const variantBytes = new Uint8Array(fs.readFileSync(variantPath));
+      layerFonts[key] = variantBytes;
+      layerMetrics[key] = metricsFromBytes(variantBytes);
+    }
   }
+  layerMetrics[
+    fontKey(config.template.family, config.template.bold, config.template.italic)
+  ] = metrics;
+  const prepared = prepareDocument(config, { metrics, layerMetrics });
   const layerImages = config.extraImages.map((layer) => ({
     bytes: dataUrlBytes(layer.dataUrl),
     mimeType: layer.mimeType,
@@ -498,6 +518,375 @@ describe('PDF export', () => {
     expect(imageBox!.rightMm).toBeCloseTo(card.rect.x + 40, 0);
     expect(imageBox!.topMm).toBeCloseTo(card.rect.y + 30, 0);
     expect(imageBox!.bottomMm).toBeCloseTo(card.rect.y + 40, 0);
+  });
+
+  it('draws the optional initial layer separately from the name', async () => {
+    const config = makeConfig((current) => {
+      magenta(current);
+      current.cardBackground = { kind: 'color', colorHex: '#ffffff' };
+      current.card = { widthMm: 60, heightMm: 60 };
+      current.namesText = 'Ana';
+      current.template.fontSizePt = 10;
+      current.template.xMm = 30;
+      current.template.yMm = 52;
+      current.showInitial = true;
+      current.initialLayer = {
+        id: 'initial',
+        text: '',
+        fontFamily: 'inter',
+        fontSizePt: 24,
+        color: '#ff00ff',
+        bold: false,
+        italic: false,
+        rotationDeg: 0,
+        xMm: 26,
+        yMm: 20,
+        opacity: 1,
+      };
+      current.extraImages = [];
+    });
+    const { prepared, bytes } = await buildPdfWithLayers(config);
+    expect(prepared.canExport).toBe(true);
+    expect(prepared.pages[0][0].name).toBe('Ana');
+    expect(prepared.pages[0][0].initial).toBe('A');
+
+    const pdf = await openPdf(bytes);
+    const pixels = await renderPage(pdf, 1, 6);
+    const card = prepared.pages[0][0];
+
+    const initialBox = inkBox(pixels, {
+      x: card.rect.x + 20,
+      y: card.rect.y + 8,
+      width: 20,
+      height: 16,
+    });
+    expect(initialBox).not.toBeNull();
+    expect(initialBox!.topMm).toBeGreaterThan(card.rect.y + 8);
+    expect(initialBox!.bottomMm).toBeLessThan(card.rect.y + 24);
+
+    const nameBox = inkBox(pixels, {
+      x: card.rect.x,
+      y: card.rect.y + 40,
+      width: 60,
+      height: 20,
+    });
+    expect(nameBox).not.toBeNull();
+  });
+
+  it('centres the initial layer ink of different letters on every card', async () => {
+    const config = makeConfig((current) => {
+      current.image = null;
+      current.cardBackground = { kind: 'color', colorHex: '#ffffff' };
+      current.card = { widthMm: 60, heightMm: 60 };
+      current.namesText = 'Carla\nJulia\nInés';
+      current.showName = false;
+      current.showInitial = true;
+      current.initialLayer = {
+        id: 'initial',
+        text: '',
+        fontFamily: 'inter',
+        fontSizePt: 30,
+        color: '#ff00ff',
+        bold: false,
+        italic: false,
+        rotationDeg: 0,
+        xMm: 2,
+        yMm: 3,
+        opacity: 1,
+        centerX: true,
+        centerY: true,
+      };
+      current.extraTexts = [];
+      current.extraImages = [];
+    });
+    const { prepared, bytes } = await buildPdfWithLayers(config);
+    expect(prepared.canExport).toBe(true);
+    expect(prepared.pages[0].map((card) => card.initial)).toEqual([
+      'C',
+      'J',
+      'I',
+    ]);
+
+    const pdf = await openPdf(bytes);
+    const pixels = await renderPage(pdf, 1, 6);
+    for (const card of prepared.pages[0]) {
+      expect(card.initialPosition).not.toBeNull();
+      const box = inkBox(pixels, card.rect);
+      expect(box, `initial ${card.initial} should be painted`).not.toBeNull();
+      const centerX = (box!.leftMm + box!.rightMm) / 2;
+      const centerY = (box!.topMm + box!.bottomMm) / 2;
+      expect(centerX).toBeCloseTo(card.rect.x + card.rect.width / 2, 0);
+      expect(centerY).toBeCloseTo(card.rect.y + card.rect.height / 2, 0);
+      expect(Math.abs(centerX - (card.rect.x + card.rect.width / 2))).toBeLessThan(
+        0.5,
+      );
+      expect(Math.abs(centerY - (card.rect.y + card.rect.height / 2))).toBeLessThan(
+        0.5,
+      );
+    }
+  });
+
+  it('centres extra text and image layers that have persistent flags in the PDF', async () => {
+    const magentaPng = solidPng('#ff00ff');
+    const imageConfig = makeConfig((current) => {
+      current.image = null;
+      current.cardBackground = { kind: 'color', colorHex: '#ffffff' };
+      current.card = { widthMm: 60, heightMm: 60 };
+      current.namesText = 'Ana';
+      current.showName = false;
+      current.extraTexts = [];
+      current.extraImages = [
+        {
+          id: 'image-1',
+          dataUrl: `data:image/png;base64,${Buffer.from(magentaPng).toString('base64')}`,
+          mimeType: 'image/png',
+          xMm: 2,
+          yMm: 3,
+          widthMm: 10,
+          heightMm: 10,
+          rotationDeg: 0,
+          flipX: false,
+          flipY: false,
+          opacity: 1,
+          centerX: true,
+          centerY: true,
+        },
+      ];
+    });
+    const imagePdf = await buildPdfWithLayers(imageConfig);
+    expect(imagePdf.prepared.layerPositions['image-1']).toEqual({
+      xMm: 25,
+      yMm: 25,
+    });
+    const imageDoc = await openPdf(imagePdf.bytes);
+    const imagePixels = await renderPage(imageDoc, 1, 6);
+    const imageCard = imagePdf.prepared.pages[0][0];
+    const imageBox = inkBox(imagePixels, imageCard.rect);
+    expect(imageBox).not.toBeNull();
+    expect((imageBox!.leftMm + imageBox!.rightMm) / 2).toBeCloseTo(
+      imageCard.rect.x + 30,
+      0,
+    );
+    expect((imageBox!.topMm + imageBox!.bottomMm) / 2).toBeCloseTo(
+      imageCard.rect.y + 30,
+      0,
+    );
+
+    const textConfig = makeConfig((current) => {
+      current.image = null;
+      current.cardBackground = { kind: 'color', colorHex: '#ffffff' };
+      current.card = { widthMm: 60, heightMm: 60 };
+      current.namesText = 'Ana';
+      current.showName = false;
+      current.extraImages = [];
+      current.extraTexts = [
+        {
+          id: 'text-1',
+          text: 'Hola',
+          fontFamily: 'inter',
+          fontSizePt: 18,
+          color: '#ff00ff',
+          bold: false,
+          italic: false,
+          rotationDeg: 0,
+          xMm: 2,
+          yMm: 3,
+          opacity: 1,
+          centerX: true,
+          centerY: true,
+        },
+      ];
+    });
+    const textPdf = await buildPdfWithLayers(textConfig);
+    const textPosition = textPdf.prepared.layerPositions['text-1'];
+    const textCard = textPdf.prepared.pages[0][0];
+    const textDoc = await openPdf(textPdf.bytes);
+    const textPixels = await renderPage(textDoc, 1, 6);
+    const textBox = inkBox(textPixels, textCard.rect);
+    expect(textBox).not.toBeNull();
+    expect((textBox!.leftMm + textBox!.rightMm) / 2).toBeCloseTo(
+      textCard.rect.x + 30,
+      0,
+    );
+    expect((textBox!.topMm + textBox!.bottomMm) / 2).toBeCloseTo(
+      textCard.rect.y + 30,
+      0,
+    );
+    // The raw coordinates are far from the centre, so the rendered centre
+    // proves the PDF uses the resolved layer position.
+    expect(textPosition.xMm).not.toBeCloseTo(2, 0);
+    expect(textPosition.yMm).not.toBeCloseTo(3, 0);
+  });
+
+  it('omits the initial layer when Mostrar Inicial de nombre is disabled but keeps its settings', async () => {
+    const config = makeConfig((current) => {
+      magenta(current);
+      current.image = null;
+      current.cardBackground = { kind: 'color', colorHex: '#ffffff' };
+      current.card = { widthMm: 60, heightMm: 60 };
+      current.namesText = 'Ana';
+      current.template.fontSizePt = 10;
+      current.template.xMm = 30;
+      current.template.yMm = 52;
+      current.showInitial = false;
+      current.initialLayer = {
+        id: 'initial',
+        text: '',
+        fontFamily: 'inter',
+        fontSizePt: 24,
+        color: '#ff0000',
+        bold: false,
+        italic: false,
+        rotationDeg: 0,
+        xMm: 26,
+        yMm: 20,
+        opacity: 1,
+      };
+      current.extraImages = [];
+    });
+    const { prepared, bytes } = await buildPdfWithLayers(config);
+    expect(prepared.canExport).toBe(true);
+    expect(prepared.pages[0][0].initial).toBeNull();
+    expect(config.initialLayer).toMatchObject({
+      fontSizePt: 24,
+      color: '#ff0000',
+      xMm: 26,
+      yMm: 20,
+    });
+    const pdf = await openPdf(bytes);
+    const pixels = await renderPage(pdf, 1, 6);
+    const card = prepared.pages[0][0];
+    const initialBox = inkBox(pixels, {
+      x: card.rect.x + 20,
+      y: card.rect.y + 8,
+      width: 20,
+      height: 16,
+    });
+    // Only the card's white background is in that area: no magenta initial
+    // was painted even though the layer is still stored.
+    expect(initialBox).toBeNull();
+  });
+
+  it('omits the name when Mostrar nombre is disabled', async () => {
+    const config = makeConfig((current) => {
+      magenta(current);
+      current.image = null;
+      current.cardBackground = { kind: 'color', colorHex: '#ffffff' };
+      current.card = { widthMm: 60, heightMm: 60 };
+      current.namesText = 'Ana';
+      current.template.fontSizePt = 24;
+      current.template.xMm = 20;
+      current.template.yMm = 36;
+      current.showName = false;
+      current.extraTexts = [];
+      current.extraImages = [];
+    });
+    const { prepared, bytes } = await buildPdfWithLayers(config);
+    expect(prepared.canExport).toBe(true);
+    const pdf = await openPdf(bytes);
+    const pixels = await renderPage(pdf, 1, 6);
+    const card = prepared.pages[0][0];
+    expect(
+      inkBox(pixels, {
+        x: card.rect.x,
+        y: card.rect.y,
+        width: card.rect.width,
+        height: card.rect.height,
+      }),
+    ).toBeNull();
+  });
+
+  it('paints elements in the configured stacking order', async () => {
+    const cyanPng = solidPng('#00ffff');
+    const makeOrderedConfig = (imageOnTop: boolean) =>
+      makeConfig((current) => {
+        magenta(current);
+        current.image = null;
+        current.cardBackground = { kind: 'color', colorHex: '#ffffff' };
+        current.card = { widthMm: 60, heightMm: 60 };
+        current.namesText = 'Ana';
+        current.template.fontSizePt = 24;
+        current.template.xMm = 20;
+        current.template.yMm = 36;
+        current.extraTexts = [];
+        current.extraImages = [
+          {
+            id: 'image-1',
+            dataUrl: `data:image/png;base64,${Buffer.from(cyanPng).toString('base64')}`,
+            mimeType: 'image/png',
+            xMm: 15,
+            yMm: 24,
+            widthMm: 32,
+            heightMm: 24,
+            rotationDeg: 0,
+            flipX: false,
+            flipY: false,
+            opacity: 1,
+          },
+        ];
+        current.elementOrder = imageOnTop
+          ? [NAME_ELEMENT_ID, 'image-1']
+          : ['image-1', NAME_ELEMENT_ID];
+      });
+
+    const behind = await buildPdfWithLayers(makeOrderedConfig(false));
+    const behindCard = behind.prepared.pages[0][0];
+    const behindBox = inkBox(await renderPage(await openPdf(behind.bytes), 1, 6), {
+      x: behindCard.rect.x + 15,
+      y: behindCard.rect.y + 24,
+      width: 32,
+      height: 24,
+    });
+    expect(behindBox).not.toBeNull();
+
+    const onTop = await buildPdfWithLayers(makeOrderedConfig(true));
+    const onTopCard = onTop.prepared.pages[0][0];
+    const onTopBox = inkBox(await renderPage(await openPdf(onTop.bytes), 1, 6), {
+      x: onTopCard.rect.x + 15,
+      y: onTopCard.rect.y + 24,
+      width: 32,
+      height: 24,
+    });
+    expect(onTopBox).toBeNull();
+  });
+
+  it('draws the Times New Roman bold italic cut', async () => {
+    const timesPath = path.join(
+      root,
+      'public',
+      fontAssetPath('times-new-roman', true, true).replace(/^\//, ''),
+    );
+    const timesBytes = new Uint8Array(fs.readFileSync(timesPath));
+    const config = makeConfig((current) => {
+      magenta(current);
+      current.image = null;
+      current.cardBackground = { kind: 'color', colorHex: '#ffffff' };
+      current.card = { widthMm: 60, heightMm: 60 };
+      current.namesText = 'Ana';
+      current.template.family = 'times-new-roman';
+      current.template.bold = true;
+      current.template.italic = true;
+      current.template.fontSizePt = 24;
+      current.template.xMm = 20;
+      current.template.yMm = 36;
+      current.extraTexts = [];
+      current.extraImages = [];
+    });
+    const prepared = prepareDocument(config, { metrics });
+    expect(prepared.canExport).toBe(true);
+    const bytes = await createCardPdf({
+      document: prepared,
+      image: null,
+      fontBytes: timesBytes,
+    });
+    const card = prepared.pages[0][0];
+    const box = inkBox(await renderPage(await openPdf(bytes), 1, 6), {
+      x: card.rect.x,
+      y: card.rect.y,
+      width: card.rect.width,
+      height: card.rect.height,
+    });
+    expect(box).not.toBeNull();
   });
 
   it('rotates a decorative image around its centre', async () => {

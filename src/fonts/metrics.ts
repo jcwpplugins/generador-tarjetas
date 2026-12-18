@@ -1,12 +1,37 @@
 import * as fontkitModule from '@pdf-lib/fontkit';
-import type { FontFamily, FontMetrics } from '../domain/types';
+import type { FontFamily, FontMetrics, GlyphBoundsUnits } from '../domain/types';
 import { fontAssetPath, fontFileName } from '../domain/typography';
+
+interface FontkitBBox {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+interface FontkitGlyph {
+  advanceWidth?: number;
+  bbox?: FontkitBBox;
+  cbox?: FontkitBBox;
+}
+
+interface FontkitPosition {
+  xAdvance?: number;
+  xOffset?: number;
+  yOffset?: number;
+}
+
+interface FontkitLayout {
+  advanceWidth: number;
+  glyphs?: FontkitGlyph[];
+  positions?: FontkitPosition[];
+}
 
 type FontkitFont = {
   unitsPerEm: number;
   ascent: number;
   descent: number;
-  layout(text: string): { advanceWidth: number };
+  layout(text: string): FontkitLayout;
   hasGlyphForCodePoint?: (codePoint: number) => boolean;
 };
 
@@ -24,11 +49,53 @@ const pendingMetrics = new Map<string, Promise<FontMetrics>>();
 
 export function metricsFromBytes(bytes: Uint8Array): FontMetrics {
   const font = fontkit.create(bytes);
+  const boundsCache = new Map<string, GlyphBoundsUnits | null>();
+
+  const textBoundsUnits = (text: string): GlyphBoundsUnits | null => {
+    const cached = boundsCache.get(text);
+    if (cached !== undefined) return cached;
+    const run = font.layout(text);
+    const glyphs = run.glyphs ?? [];
+    const positions = run.positions ?? [];
+    let penX = 0;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    let hasInk = false;
+    for (let index = 0; index < glyphs.length; index += 1) {
+      const glyph = glyphs[index];
+      const position = positions[index];
+      const box = glyph?.bbox ?? glyph?.cbox;
+      const xOffset = penX + (position?.xOffset ?? 0);
+      const yOffset = position?.yOffset ?? 0;
+      if (
+        box &&
+        Number.isFinite(box.minX) &&
+        Number.isFinite(box.minY) &&
+        Number.isFinite(box.maxX) &&
+        Number.isFinite(box.maxY) &&
+        (box.maxX > box.minX || box.maxY > box.minY)
+      ) {
+        hasInk = true;
+        minX = Math.min(minX, xOffset + box.minX);
+        minY = Math.min(minY, yOffset + box.minY);
+        maxX = Math.max(maxX, xOffset + box.maxX);
+        maxY = Math.max(maxY, yOffset + box.maxY);
+      }
+      penX += position?.xAdvance ?? glyph?.advanceWidth ?? 0;
+    }
+    const result = hasInk ? { minX, minY, maxX, maxY } : null;
+    boundsCache.set(text, result);
+    return result;
+  };
+
   return {
     unitsPerEm: font.unitsPerEm,
     ascent: font.ascent,
     descent: font.descent,
     advanceWidthUnits: (text: string) => font.layout(text).advanceWidth,
+    textBoundsUnits,
   };
 }
 

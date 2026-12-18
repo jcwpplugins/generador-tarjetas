@@ -1,6 +1,6 @@
 # Informe de pruebas
 
-Fecha de ejecución: 10 de diciembre de 2026.
+Fecha de ejecución: 18 de diciembre de 2026.
 
 ## Resumen
 
@@ -8,27 +8,28 @@ Fecha de ejecución: 10 de diciembre de 2026.
 | ------------ | --------- |
 | `npx tsc --noEmit` | ✅ Sin errores |
 | `npm run build` | ✅ Build correcto |
-| `npx vitest run` | ✅ **95 pruebas / 9 archivos** |
-| PDF de ejemplo | ✅ 3 páginas A4, 462 480 bytes |
+| `npx vitest run` | ✅ **176 pruebas / 10 archivos** |
+| PDF de ejemplo | ✅ 3 páginas A4, 10 nombres y capas |
 | Verificación con pdfjs + canvas | ✅ Texto, tamaño y render correctos |
-| Navegador real | ✅ Sin errores de consola; selector de fuentes, arrastre, exportación y validación manual |
+| Navegador real | ✅ Verificación manual previa de la interfaz base; las funciones nuevas se validan con la suite automatizada |
 
 ## Suite automatizada
 
 ```
-✓ tests/names.test.ts           (8 tests)
-✓ tests/layout.test.ts          (14 tests)
-✓ tests/typography.test.ts      (21 tests)
-✓ tests/document.test.ts        (16 tests)
-✓ tests/persistence.test.ts     (7 tests)
-✓ tests/imageStore.test.ts      (4 tests)
-✓ tests/pdf/pdf.test.ts         (9 tests)
+✓ tests/names.test.ts            (9 tests)
+✓ tests/layout.test.ts           (14 tests)
+✓ tests/typography.test.ts       (26 tests)
+✓ tests/document.test.ts         (18 tests)
+✓ tests/persistence.test.ts      (9 tests)
+✓ tests/imageStore.test.ts       (4 tests)
+✓ tests/layers.test.ts           (31 tests)
+✓ tests/pdf/pdf.test.ts          (22 tests)
 ✓ tests/pdf/fonts-render.test.ts (1 test)
-✓ tests/ui/App.test.tsx         (15 tests)
+✓ tests/ui/App.test.tsx          (42 tests)
 
-Test Files  9 passed (9)
-Tests       95 passed (95)
-Duration    ~4.2 s
+Test Files  10 passed (10)
+Tests       176 passed (176)
+Duration    ~17 s
 ```
 
 ### Cobertura funcional
@@ -52,7 +53,9 @@ Duration    ~4.2 s
 - borrado explícito de lo guardado;
 - imagen de 7 MB guardada y leída en IndexedDB (fake-indexeddb), fuera de
   `localStorage`;
-- aviso en la interfaz cuando el ajuste automático limita el tamaño escrito.
+- aviso en la interfaz cuando el ajuste automático limita el tamaño escrito;
+- orden de elementos y visibilidad de inicial/nombre conservados al guardar y
+  sanear configuraciones antiguas.
 
 **Layout**
 
@@ -71,7 +74,21 @@ Duration    ~4.2 s
 - alineaciones izquierda/centro/derecha y arriba/medio/abajo;
 - límites del ancla y overflow;
 - línea base, colores y selección de archivo de fuente;
-- catálogo de las 16 familias, mapeo de cortes reales y fallback de negrita/cursiva.
+- catálogo de las 17 familias, mapeo de cortes reales, Times New Roman con sus
+  cuatro cortes y fallback de negrita/cursiva;
+- centrado de la plantilla de nombre para todas las alineaciones y con rotación;
+- métricas de tinta por glifo y centrado real de la inicial con letras distintas
+  (`C`, `J`, `I`), ascendentes y descendentes.
+
+**Capas**
+
+- defaults, migración y saneado campo a campo;
+- orden de apilado: mover, colocar, resolver IDs nuevos o eliminados;
+- caja real de texto por métricas, centrado horizontal/vertical con rotación;
+- flags persistentes `centerX`/`centerY` por eje, centrado de capas por caja de
+  tinta y recálculo al cambiar tarjeta, texto o tamaño;
+- inicial creada con el ancho real de su letra y centrado de imágenes por su caja
+  sin rotar.
 
 **Documento**
 
@@ -94,8 +111,12 @@ Duration    ~4.2 s
 - autoajuste de nombre largo dentro del ancho;
 - líneas de corte sin cambiar la paginación;
 - rechazo de documento sin imagen;
-- los 25 TTF del catálogo existen y fontkit los abre sin errores;
-- render de las 16 familias incrustadas: el nombre pinta píxeles del color pedido.
+- los 29 TTF del catálogo existen y fontkit los abre sin errores;
+- render de las 17 familias incrustadas: el nombre pinta píxeles del color pedido;
+- orden de apilado de capas, texto e imágenes en el PDF;
+- centrado en el PDF de la tinta de iniciales distintas (`C`, `J`, `I`) por tarjeta
+  y de textos e imágenes con flags persistentes;
+- Times New Roman con negrita, cursiva y negrita cursiva reales.
 
 **Interfaz**
 
@@ -106,11 +127,20 @@ Duration    ~4.2 s
 - error con lista vacía y estado vacío de preview;
 - horizontal → 3 páginas;
 - color, negrita y familia actualizados en vivo;
-- selector con 16 opciones y cada familia en su tipografía;
+- selector con 17 opciones y cada familia en su tipografía;
 - fuente sin negrita/cursiva deshabilita esos botones y el PDF usa el corte real;
+- vista previa de Times New Roman con sus cuatro cortes;
 - movimiento con flechas;
 - arrastre con puntero y actualización de X/Y;
 - geometría del texto en la vista previa comparada con el modelo del PDF;
+- ocultar y volver a mostrar nombre e inicial conserva propiedades, capa y orden;
+- reordenar elementos con flechas actualiza la lista y el apilado;
+- marco de selección de la inicial ajustado a la caja real de la letra;
+- botones de centrado horizontal y vertical para nombre, inicial, texto e imagen;
+- estado activo (`aria-pressed` y clase) y persistencia de los flags de centrado;
+- desactivación del eje movido al editar X/Y, usar el teclado o arrastrar, y
+  recálculo al cambiar tamaño o contenido;
+- coherencia de la posición centrada entre editor y vista previa;
 - bloqueo de exportación sin imagen.
 
 ## Verificación del PDF de ejemplo
@@ -148,7 +178,7 @@ verificó: `297 × 210 mm`, 3 páginas, 4 nombres en la primera y cortes visible
 | Vista previa | A4 vertical, 4 tarjetas, miniaturas de 3 páginas |
 | Arrastrar nombre | X pasó de 50 a 58.08 mm; estado actualizado |
 | Restablecer | X/Y volvieron a 50/70 mm |
-| Selector de fuentes | 16 opciones, cada una en su tipografía; Inter/Pacifico cargadas |
+| Selector de fuentes | 16 opciones de Google Fonts en la verificación previa; Inter/Pacifico cargadas (hoy el catálogo suma 17 con Times New Roman) |
 | Pacifico | Tarjeta y disparador en Pacifico; Negrita y Cursiva deshabilitadas |
 | Menú de fuentes | Se abre completo dentro del sidebar, con scroll y volteo si falta espacio |
 | Horizontal + cortes | 3 páginas, 4 tarjetas, `viewBox 0 0 297 210` |
@@ -157,12 +187,13 @@ verificó: `297 × 210 mm`, 3 páginas, 4 nombres en la primera y cortes visible
 
 ## Advertencias conocidas
 
-- El bundle principal ronda 1.44 MB (600 KB gzip) porque incluye `pdf-lib`,
+- El bundle principal ronda 1.49 MB (614 KB gzip) porque incluye `pdf-lib`,
   `fontkit` y React. Vite avisa del tamaño; no impide el build. Se puede dividir con
   importación dinámica en el futuro.
 - El nombre se dibuja como contornos vectoriales del mismo TTF que usa la vista
   previa, sin incrustar la fuente, porque pdf-lib corrompe el PDF con varias
-  familias al incrustarla completa o por subconjunto. El PDF de ejemplo pesa 462 KB.
+  familias al incrustarla completa o por subconjunto. El PDF de ejemplo pesa
+  ~2.24 MB.
 - `npm audit` reporta vulnerabilidades transitivas de la cadena de dependencias.
   No se ha aplicado `npm audit fix --force` para no introducir cambios mayores sin
   revisión.

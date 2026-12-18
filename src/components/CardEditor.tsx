@@ -14,10 +14,14 @@ import type {
 import { PT_TO_MM } from '../domain/types';
 import { FONT_CSS_NAMES, resolveFontVariant, resolveText } from '../domain/typography';
 import {
+  INITIAL_LAYER_ID,
   clampImageLayer,
   clampTextLayer,
-  textLayerApproxHeightMm,
-  textLayerApproxWidthMm,
+  fontKey,
+  resolveElementOrder,
+  resolveImageLayerPosition,
+  resolveTextLayerPosition,
+  textLayerBoxMm,
 } from '../domain/layers';
 
 /** Upper bound for an image layer, matching the persistence sanitiser. */
@@ -25,6 +29,7 @@ const MAX_IMAGE_MM = 1000;
 
 type DragTarget =
   | { kind: 'name' }
+  | { kind: 'initial' }
   | { kind: 'text'; id: string }
   | { kind: 'image'; id: string };
 
@@ -136,8 +141,10 @@ function SelectionHandles({
 export function CardEditor({
   config,
   sampleText,
+  sampleInitialText,
   resolved,
   metrics,
+  layerMetrics,
   selectedId,
   onSelect,
   onTemplateChange,
@@ -150,8 +157,10 @@ export function CardEditor({
 }: {
   config: AppConfig;
   sampleText: string;
+  sampleInitialText: string;
   resolved: ResolvedText;
   metrics: FontMetrics | null;
+  layerMetrics: Record<string, FontMetrics>;
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   onTemplateChange: (patch: Partial<TextTemplate>) => void;
@@ -203,64 +212,162 @@ export function CardEditor({
     };
   }
 
+  function layerMetricsFor(layer: TextLayer): FontMetrics | null {
+    return (
+      layerMetrics[fontKey(layer.fontFamily, layer.bold, layer.italic)] ?? null
+    );
+  }
+
+  function textLayerPosition(layer: TextLayer, text: string) {
+    return resolveTextLayerPosition(
+      layer,
+      text,
+      card,
+      layerMetricsFor(layer),
+    );
+  }
+
   function targetAnchor(target: DragTarget): { x: number; y: number } | null {
     if (target.kind === 'name') {
       return { x: resolved.anchorXmm, y: resolved.anchorYmm };
     }
+    if (target.kind === 'initial') {
+      if (!config.showInitial || !config.initialLayer) return null;
+      const position = textLayerPosition(
+        config.initialLayer,
+        sampleInitialText,
+      );
+      return { x: position.xMm, y: position.yMm };
+    }
     if (target.kind === 'text') {
       const layer = config.extraTexts.find((entry) => entry.id === target.id);
-      return layer ? { x: layer.xMm, y: layer.yMm } : null;
+      if (!layer) return null;
+      const position = textLayerPosition(layer, layer.text);
+      return { x: position.xMm, y: position.yMm };
     }
     const layer = config.extraImages.find((entry) => entry.id === target.id);
-    return layer ? { x: layer.xMm, y: layer.yMm } : null;
+    if (!layer) return null;
+    const position = resolveImageLayerPosition(layer, card);
+    return { x: position.xMm, y: position.yMm };
   }
 
   function targetCenter(target: DragTarget): { x: number; y: number } | null {
     if (target.kind === 'image') {
       const layer = config.extraImages.find((entry) => entry.id === target.id);
       if (!layer) return null;
+      const position = resolveImageLayerPosition(layer, card);
       return {
-        x: layer.xMm + layer.widthMm / 2,
-        y: layer.yMm + layer.heightMm / 2,
+        x: position.xMm + layer.widthMm / 2,
+        y: position.yMm + layer.heightMm / 2,
       };
     }
     return targetAnchor(target);
   }
 
   function applyMove(target: DragTarget, nextX: number, nextY: number) {
+    const current = targetAnchor(target);
+    if (!current) return;
+    // Only the axes that actually change detach from automatic centring, so
+    // dragging horizontally keeps an active vertical centring and vice versa.
+    const movedX = Math.abs(nextX - current.x) > 1e-9;
+    const movedY = Math.abs(nextY - current.y) > 1e-9;
+    if (!movedX && !movedY) return;
+
     if (target.kind === 'name') {
-      const clamped = resolveText(
-        sampleText,
-        { ...template, xMm: nextX, yMm: nextY },
-        card,
-        { metrics },
-      );
-      onTemplateChange({
-        xMm: round(clamped.anchorXmm),
-        yMm: round(clamped.anchorYmm),
-      });
+      const candidate: TextTemplate = { ...template };
+      if (movedX) {
+        candidate.xMm = nextX;
+        candidate.centerX = false;
+      }
+      if (movedY) {
+        candidate.yMm = nextY;
+        candidate.centerY = false;
+      }
+      const clamped = resolveText(sampleText, candidate, card, { metrics });
+      const patch: Partial<TextTemplate> = {};
+      if (movedX) {
+        patch.xMm = round(clamped.anchorXmm);
+        patch.centerX = false;
+      }
+      if (movedY) {
+        patch.yMm = round(clamped.anchorYmm);
+        patch.centerY = false;
+      }
+      onTemplateChange(patch);
+      return;
+    }
+    if (target.kind === 'initial') {
+      const layer = config.initialLayer;
+      if (!layer) return;
+      const candidate: TextLayer = { ...layer };
+      if (movedX) {
+        candidate.xMm = nextX;
+        candidate.centerX = false;
+      }
+      if (movedY) {
+        candidate.yMm = nextY;
+        candidate.centerY = false;
+      }
+      const clamped = clampTextLayer(candidate, card);
+      const patch: Partial<TextLayer> = {};
+      if (movedX) {
+        patch.xMm = round(clamped.xMm);
+        patch.centerX = false;
+      }
+      if (movedY) {
+        patch.yMm = round(clamped.yMm);
+        patch.centerY = false;
+      }
+      onTextLayerChange(INITIAL_LAYER_ID, patch);
       return;
     }
     if (target.kind === 'text') {
       const layer = config.extraTexts.find((entry) => entry.id === target.id);
       if (!layer) return;
-      const clamped = clampTextLayer(
-        { ...layer, xMm: nextX, yMm: nextY },
-        card,
-      );
-      onTextLayerChange(layer.id, {
-        xMm: round(clamped.xMm),
-        yMm: round(clamped.yMm),
-      });
+      const candidate: TextLayer = { ...layer };
+      if (movedX) {
+        candidate.xMm = nextX;
+        candidate.centerX = false;
+      }
+      if (movedY) {
+        candidate.yMm = nextY;
+        candidate.centerY = false;
+      }
+      const clamped = clampTextLayer(candidate, card);
+      const patch: Partial<TextLayer> = {};
+      if (movedX) {
+        patch.xMm = round(clamped.xMm);
+        patch.centerX = false;
+      }
+      if (movedY) {
+        patch.yMm = round(clamped.yMm);
+        patch.centerY = false;
+      }
+      onTextLayerChange(layer.id, patch);
       return;
     }
     const layer = config.extraImages.find((entry) => entry.id === target.id);
     if (!layer) return;
-    const clamped = clampImageLayer({ ...layer, xMm: nextX, yMm: nextY }, card);
-    onImageLayerChange(layer.id, {
-      xMm: round(clamped.xMm),
-      yMm: round(clamped.yMm),
-    });
+    const candidate: ImageLayer = { ...layer };
+    if (movedX) {
+      candidate.xMm = nextX;
+      candidate.centerX = false;
+    }
+    if (movedY) {
+      candidate.yMm = nextY;
+      candidate.centerY = false;
+    }
+    const clamped = clampImageLayer(candidate, card);
+    const patch: Partial<ImageLayer> = {};
+    if (movedX) {
+      patch.xMm = round(clamped.xMm);
+      patch.centerX = false;
+    }
+    if (movedY) {
+      patch.yMm = round(clamped.yMm);
+      patch.centerY = false;
+    }
+    onImageLayerChange(layer.id, patch);
   }
 
   function applyResize(
@@ -275,6 +382,12 @@ export function CardEditor({
 
     if (target.kind === 'name') {
       onTemplateChange({
+        fontSizePt: round(clamp(drag.startSize * scale, 1, 500)),
+      });
+      return;
+    }
+    if (target.kind === 'initial') {
+      onTextLayerChange(INITIAL_LAYER_ID, {
         fontSizePt: round(clamp(drag.startSize * scale, 1, 500)),
       });
       return;
@@ -320,6 +433,10 @@ export function CardEditor({
       onTemplateChange({ rotationDeg: next });
       return;
     }
+    if (target.kind === 'initial') {
+      onTextLayerChange(INITIAL_LAYER_ID, { rotationDeg: next });
+      return;
+    }
     if (target.kind === 'text') {
       onTextLayerChange(target.id, { rotationDeg: next });
       return;
@@ -344,7 +461,12 @@ export function CardEditor({
     let startSize = template.fontSizePt;
     let startAspect = 1;
     let startRotation = template.rotationDeg;
-    if (target.kind === 'text') {
+    if (target.kind === 'initial') {
+      const layer = config.initialLayer;
+      if (!layer) return;
+      startSize = layer.fontSizePt;
+      startRotation = layer.rotationDeg;
+    } else if (target.kind === 'text') {
       const layer = config.extraTexts.find((entry) => entry.id === target.id);
       if (!layer) return;
       startSize = layer.fontSizePt;
@@ -422,36 +544,82 @@ export function CardEditor({
     event.preventDefault();
 
     if (selectedId === NAME_ELEMENT_ID) {
-      applyMove({ kind: 'name' }, template.xMm + dx, template.yMm + dy);
+      const anchor = targetAnchor({ kind: 'name' });
+      if (anchor) {
+        applyMove({ kind: 'name' }, anchor.x + dx, anchor.y + dy);
+      }
+      return;
+    }
+    if (
+      selectedId === INITIAL_LAYER_ID &&
+      config.showInitial &&
+      config.initialLayer
+    ) {
+      const anchor = targetAnchor({ kind: 'initial' });
+      if (anchor) {
+        applyMove({ kind: 'initial' }, anchor.x + dx, anchor.y + dy);
+      }
       return;
     }
     const textLayer = config.extraTexts.find((entry) => entry.id === selectedId);
     if (textLayer) {
-      applyMove(
-        { kind: 'text', id: textLayer.id },
-        textLayer.xMm + dx,
-        textLayer.yMm + dy,
-      );
+      const anchor = targetAnchor({ kind: 'text', id: textLayer.id });
+      if (anchor) {
+        applyMove(
+          { kind: 'text', id: textLayer.id },
+          anchor.x + dx,
+          anchor.y + dy,
+        );
+      }
       return;
     }
     const imageLayer = config.extraImages.find((entry) => entry.id === selectedId);
     if (imageLayer) {
-      applyMove(
-        { kind: 'image', id: imageLayer.id },
-        imageLayer.xMm + dx,
-        imageLayer.yMm + dy,
-      );
+      const anchor = targetAnchor({ kind: 'image', id: imageLayer.id });
+      if (anchor) {
+        applyMove(
+          { kind: 'image', id: imageLayer.id },
+          anchor.x + dx,
+          anchor.y + dy,
+        );
+      }
     }
   }
 
   const rotation = template.rotationDeg;
-  const boxX = resolved.leftMm;
-  const boxY = resolved.baselineYmm - resolved.ascentMm;
+  const textX = resolved.leftMm;
+  const boxX = textX + resolved.inkLeftOffsetMm;
+  const boxY = resolved.baselineYmm + resolved.inkTopOffsetMm;
+  const boxWidth = resolved.inkWidthMm > 0 ? resolved.inkWidthMm : resolved.widthMm;
+  const boxHeight =
+    resolved.inkHeightMm > 0 ? resolved.inkHeightMm : resolved.heightMm;
   const rotationTransform =
     rotation !== 0
       ? `rotate(${rotation} ${resolved.leftMm} ${resolved.baselineYmm})`
       : undefined;
-  const nameSelected = selectedId === NAME_ELEMENT_ID;
+  const nameSelected = config.showName && selectedId === NAME_ELEMENT_ID;
+  const elementOrder = resolveElementOrder(config);
+  const selectedAnchor =
+    (selectedId ? targetAnchorForSelected(selectedId) : null) ?? {
+      x: resolved.anchorXmm,
+      y: resolved.baselineYmm,
+    };
+
+  function targetAnchorForSelected(id: string): { x: number; y: number } | null {
+    if (id === NAME_ELEMENT_ID) {
+      return config.showName ? targetAnchor({ kind: 'name' }) : null;
+    }
+    if (id === INITIAL_LAYER_ID) {
+      return targetAnchor({ kind: 'initial' });
+    }
+    if (config.extraTexts.some((layer) => layer.id === id)) {
+      return targetAnchor({ kind: 'text', id });
+    }
+    if (config.extraImages.some((layer) => layer.id === id)) {
+      return targetAnchor({ kind: 'image', id });
+    }
+    return null;
+  }
 
   return (
     <div className="card-editor">
@@ -491,6 +659,10 @@ export function CardEditor({
           <ElementProperties
             config={config}
             selectedId={selectedId}
+            sampleText={sampleText}
+            sampleInitialText={sampleInitialText}
+            templateMetrics={metrics}
+            layerMetrics={layerMetrics}
             onPatchTemplate={onTemplateChange}
             onPatchTextLayer={onTextLayerChange}
             onPatchImageLayer={onImageLayerChange}
@@ -551,19 +723,110 @@ export function CardEditor({
                 preserveAspectRatio={`xMidYMid ${imageFit}`}
               />
             ) : null}
-            {config.extraImages.map((layer) => {
-              const centerX = layer.xMm + layer.widthMm / 2;
-              const centerY = layer.yMm + layer.heightMm / 2;
+          </g>
+
+          {/* Painted in the same back-to-front order as the preview and PDF. */}
+          {elementOrder.map((id) => {
+            if (id === NAME_ELEMENT_ID) {
+              if (!config.showName) return null;
+              return (
+                <g key="editor-name" transform={rotationTransform}>
+                  <text
+                    x={textX}
+                    y={resolved.baselineYmm}
+                    fill={template.color}
+                    fontSize={resolved.fontSizePt * PT_TO_MM}
+                    fontFamily={FONT_CSS_NAMES[template.family]}
+                    fontWeight={fontWeight}
+                    fontStyle={fontStyle}
+                    opacity={template.opacity}
+                    textAnchor="start"
+                    xmlSpace="preserve"
+                    pointerEvents="none"
+                  >
+                    {sampleText}
+                  </text>
+                </g>
+              );
+            }
+            if (id === INITIAL_LAYER_ID) {
+              const layer = config.initialLayer;
+              if (!config.showInitial || !layer) return null;
+              const style = layerTextStyle(layer);
+              const position = textLayerPosition(layer, sampleInitialText);
               const transform =
-                layer.rotationDeg !== 0 || layer.flipX || layer.flipY
-                  ? `translate(${centerX} ${centerY}) rotate(${layer.rotationDeg}) scale(${layer.flipX ? -1 : 1} ${layer.flipY ? -1 : 1}) translate(${-centerX} ${-centerY})`
+                layer.rotationDeg !== 0
+                  ? `rotate(${layer.rotationDeg} ${position.xMm} ${position.yMm})`
                   : undefined;
               return (
+                <g
+                  key={`editor-initial-${INITIAL_LAYER_ID}`}
+                  transform={transform}
+                >
+                  <text
+                    x={position.xMm}
+                    y={position.yMm}
+                    fill={layer.color}
+                    fontSize={layer.fontSizePt * PT_TO_MM}
+                    fontFamily={FONT_CSS_NAMES[layer.fontFamily]}
+                    fontWeight={style.fontWeight}
+                    fontStyle={style.fontStyle}
+                    opacity={layer.opacity}
+                    textAnchor="start"
+                    xmlSpace="preserve"
+                    pointerEvents="none"
+                  >
+                    {sampleInitialText}
+                  </text>
+                </g>
+              );
+            }
+            const textLayer = config.extraTexts.find((layer) => layer.id === id);
+            if (textLayer) {
+              const style = layerTextStyle(textLayer);
+              const position = textLayerPosition(textLayer, textLayer.text);
+              const transform =
+                textLayer.rotationDeg !== 0
+                  ? `rotate(${textLayer.rotationDeg} ${position.xMm} ${position.yMm})`
+                  : undefined;
+              return (
+                <g
+                  key={`editor-text-${textLayer.id}`}
+                  transform={transform}
+                >
+                  <text
+                    x={position.xMm}
+                    y={position.yMm}
+                    fill={textLayer.color}
+                    fontSize={textLayer.fontSizePt * PT_TO_MM}
+                    fontFamily={FONT_CSS_NAMES[textLayer.fontFamily]}
+                    fontWeight={style.fontWeight}
+                    fontStyle={style.fontStyle}
+                    opacity={textLayer.opacity}
+                    textAnchor="start"
+                    xmlSpace="preserve"
+                    pointerEvents="none"
+                  >
+                    {textLayer.text}
+                  </text>
+                </g>
+              );
+            }
+            const layer = config.extraImages.find((entry) => entry.id === id);
+            if (!layer) return null;
+            const position = resolveImageLayerPosition(layer, card);
+            const centerX = position.xMm + layer.widthMm / 2;
+            const centerY = position.yMm + layer.heightMm / 2;
+            const transform =
+              layer.rotationDeg !== 0 || layer.flipX || layer.flipY
+                ? `translate(${centerX} ${centerY}) rotate(${layer.rotationDeg}) scale(${layer.flipX ? -1 : 1} ${layer.flipY ? -1 : 1}) translate(${-centerX} ${-centerY})`
+                : undefined;
+            return (
+              <g key={`editor-image-${layer.id}`} clipPath={`url(#${clipId})`}>
                 <image
-                  key={`editor-image-${layer.id}`}
                   href={layer.dataUrl}
-                  x={layer.xMm}
-                  y={layer.yMm}
+                  x={position.xMm}
+                  y={position.yMm}
                   width={layer.widthMm}
                   height={layer.heightMm}
                   preserveAspectRatio="none"
@@ -571,9 +834,9 @@ export function CardEditor({
                   opacity={layer.opacity}
                   pointerEvents="none"
                 />
-              );
-            })}
-          </g>
+              </g>
+            );
+          })}
 
           <rect
             x={0.15}
@@ -613,145 +876,222 @@ export function CardEditor({
             </g>
           ) : null}
 
-          <g transform={rotationTransform}>
-            <rect
-              x={boxX - 1.2}
-              y={boxY - 1.2}
-              width={resolved.widthMm + 2.4}
-              height={resolved.heightMm + 2.4}
-              fill="transparent"
-              stroke={nameSelected ? '#e0c270' : 'rgba(224, 194, 112, 0.55)'}
-              strokeWidth={1.5}
-              strokeDasharray="5 3"
-              vectorEffect="non-scaling-stroke"
-              cursor={dragging ? 'grabbing' : 'grab'}
-              onPointerDown={(event) =>
-                beginDrag(event, { kind: 'name' }, 'move', NAME_ELEMENT_ID)
-              }
-              data-testid="text-drag-handle"
-            />
-            <text
-              x={boxX}
-              y={resolved.baselineYmm}
-              fill={template.color}
-              fontSize={resolved.fontSizePt * PT_TO_MM}
-              fontFamily={FONT_CSS_NAMES[template.family]}
-              fontWeight={fontWeight}
-              fontStyle={fontStyle}
-              opacity={template.opacity}
-              textAnchor="start"
-              xmlSpace="preserve"
-              pointerEvents="none"
-            >
-              {sampleText}
-            </text>
-            {nameSelected ? (
-              <SelectionHandles
-                boxX={boxX}
-                boxY={boxY}
-                width={resolved.widthMm}
-                height={resolved.heightMm}
-                testId="name"
-                onResize={(event) =>
-                  beginDrag(event, { kind: 'name' }, 'resize', NAME_ELEMENT_ID)
-                }
-                onRotate={(event) =>
-                  beginDrag(event, { kind: 'name' }, 'rotate', NAME_ELEMENT_ID)
-                }
-              />
-            ) : null}
-          </g>
-
-          {config.extraTexts.map((layer) => {
-            const selected = selectedId === layer.id;
-            const style = layerTextStyle(layer);
-            const ascent = layer.fontSizePt * PT_TO_MM * 0.8;
-            const hitWidth = textLayerApproxWidthMm(layer);
-            const hitHeight = textLayerApproxHeightMm(layer);
-            const transform =
-              layer.rotationDeg !== 0
-                ? `rotate(${layer.rotationDeg} ${layer.xMm} ${layer.yMm})`
-                : undefined;
-            return (
-              <g key={`editor-text-${layer.id}`} transform={transform}>
-                <rect
-                  x={layer.xMm - 0.8}
-                  y={layer.yMm - ascent - 0.8}
-                  width={hitWidth + 1.6}
-                  height={hitHeight + 1.6}
-                  fill="transparent"
-                  stroke={selected ? '#e0c270' : 'transparent'}
-                  strokeWidth={1.5}
-                  strokeDasharray="5 3"
-                  vectorEffect="non-scaling-stroke"
-                  cursor={dragging ? 'grabbing' : 'grab'}
-                  onPointerDown={(event) =>
-                    beginDrag(
-                      event,
-                      { kind: 'text', id: layer.id },
-                      'move',
-                      layer.id,
-                    )
-                  }
-                  data-testid={`text-layer-handle-${layer.id}`}
-                />
-                <text
-                  x={layer.xMm}
-                  y={layer.yMm}
-                  fill={layer.color}
-                  fontSize={layer.fontSizePt * PT_TO_MM}
-                  fontFamily={FONT_CSS_NAMES[layer.fontFamily]}
-                  fontWeight={style.fontWeight}
-                  fontStyle={style.fontStyle}
-                  opacity={layer.opacity}
-                  textAnchor="start"
-                  xmlSpace="preserve"
-                  pointerEvents="none"
-                >
-                  {layer.text}
-                </text>
-                {selected ? (
-                  <SelectionHandles
-                    boxX={layer.xMm}
-                    boxY={layer.yMm - ascent}
-                    width={hitWidth}
-                    height={hitHeight}
-                    testId={`text-layer-${layer.id}`}
-                    onResize={(event) =>
+          {/* Interactive hit areas and handles follow the same stacking order. */}
+          {elementOrder.map((id) => {
+            if (id === NAME_ELEMENT_ID) {
+              if (!config.showName) return null;
+              return (
+                <g key="editor-name-handle" transform={rotationTransform}>
+                  <rect
+                    x={boxX - 1.2}
+                    y={boxY - 1.2}
+                    width={boxWidth + 2.4}
+                    height={boxHeight + 2.4}
+                    fill="transparent"
+                    stroke={nameSelected ? '#e0c270' : 'transparent'}
+                    strokeWidth={1.5}
+                    strokeDasharray="5 3"
+                    vectorEffect="non-scaling-stroke"
+                    cursor={dragging ? 'grabbing' : 'grab'}
+                    onPointerDown={(event) =>
                       beginDrag(
                         event,
-                        { kind: 'text', id: layer.id },
-                        'resize',
-                        layer.id,
+                        { kind: 'name' },
+                        'move',
+                        NAME_ELEMENT_ID,
                       )
                     }
-                    onRotate={(event) =>
-                      beginDrag(
-                        event,
-                        { kind: 'text', id: layer.id },
-                        'rotate',
-                        layer.id,
-                      )
-                    }
+                    data-testid="text-drag-handle"
                   />
-                ) : null}
-              </g>
-            );
-          })}
-
-          {config.extraImages.map((layer) => {
+                  {nameSelected ? (
+                    <SelectionHandles
+                      boxX={boxX}
+                      boxY={boxY}
+                      width={boxWidth}
+                      height={boxHeight}
+                      testId="name"
+                      onResize={(event) =>
+                        beginDrag(
+                          event,
+                          { kind: 'name' },
+                          'resize',
+                          NAME_ELEMENT_ID,
+                        )
+                      }
+                      onRotate={(event) =>
+                        beginDrag(
+                          event,
+                          { kind: 'name' },
+                          'rotate',
+                          NAME_ELEMENT_ID,
+                        )
+                      }
+                    />
+                  ) : null}
+                </g>
+              );
+            }
+            if (id === INITIAL_LAYER_ID) {
+              const layer = config.initialLayer;
+              if (!config.showInitial || !layer) return null;
+              const selected = selectedId === INITIAL_LAYER_ID;
+              const position = textLayerPosition(layer, sampleInitialText);
+              const box = textLayerBoxMm(
+                sampleInitialText,
+                { ...layer, xMm: position.xMm, yMm: position.yMm },
+                layerMetricsFor(layer),
+              );
+              const hitWidth = box.widthMm > 0 ? box.widthMm : 2;
+              const hitHeight = Math.max(1, box.heightMm);
+              const boxX = box.leftMm;
+              const boxY = box.topMm;
+              const transform =
+                layer.rotationDeg !== 0
+                  ? `rotate(${layer.rotationDeg} ${position.xMm} ${position.yMm})`
+                  : undefined;
+              return (
+                <g
+                  key={`editor-initial-handle-${INITIAL_LAYER_ID}`}
+                  transform={transform}
+                >
+                  <rect
+                    x={boxX - 0.8}
+                    y={boxY - 0.8}
+                    width={hitWidth + 1.6}
+                    height={hitHeight + 1.6}
+                    fill="transparent"
+                    stroke={selected ? '#e0c270' : 'transparent'}
+                    strokeWidth={1.5}
+                    strokeDasharray="5 3"
+                    vectorEffect="non-scaling-stroke"
+                    cursor={dragging ? 'grabbing' : 'grab'}
+                    onPointerDown={(event) =>
+                      beginDrag(
+                        event,
+                        { kind: 'initial' },
+                        'move',
+                        INITIAL_LAYER_ID,
+                      )
+                    }
+                    data-testid="initial-layer-handle"
+                  />
+                  {selected ? (
+                    <SelectionHandles
+                      boxX={boxX}
+                      boxY={boxY}
+                      width={hitWidth}
+                      height={hitHeight}
+                      testId="initial-layer"
+                      onResize={(event) =>
+                        beginDrag(
+                          event,
+                          { kind: 'initial' },
+                          'resize',
+                          INITIAL_LAYER_ID,
+                        )
+                      }
+                      onRotate={(event) =>
+                        beginDrag(
+                          event,
+                          { kind: 'initial' },
+                          'rotate',
+                          INITIAL_LAYER_ID,
+                        )
+                      }
+                    />
+                  ) : null}
+                </g>
+              );
+            }
+            const textLayer = config.extraTexts.find((layer) => layer.id === id);
+            if (textLayer) {
+              const selected = selectedId === textLayer.id;
+              const position = textLayerPosition(textLayer, textLayer.text);
+              const box = textLayerBoxMm(
+                textLayer.text,
+                { ...textLayer, xMm: position.xMm, yMm: position.yMm },
+                layerMetricsFor(textLayer),
+              );
+              const hitWidth = box.widthMm > 0 ? box.widthMm : 2;
+              const hitHeight = Math.max(1, box.heightMm);
+              const boxX = box.leftMm;
+              const boxY = box.topMm;
+              const transform =
+                textLayer.rotationDeg !== 0
+                  ? `rotate(${textLayer.rotationDeg} ${position.xMm} ${position.yMm})`
+                  : undefined;
+              return (
+                <g
+                  key={`editor-text-handle-${textLayer.id}`}
+                  transform={transform}
+                >
+                  <rect
+                    x={boxX - 0.8}
+                    y={boxY - 0.8}
+                    width={hitWidth + 1.6}
+                    height={hitHeight + 1.6}
+                    fill="transparent"
+                    stroke={selected ? '#e0c270' : 'transparent'}
+                    strokeWidth={1.5}
+                    strokeDasharray="5 3"
+                    vectorEffect="non-scaling-stroke"
+                    cursor={dragging ? 'grabbing' : 'grab'}
+                    onPointerDown={(event) =>
+                      beginDrag(
+                        event,
+                        { kind: 'text', id: textLayer.id },
+                        'move',
+                        textLayer.id,
+                      )
+                    }
+                    data-testid={`text-layer-handle-${textLayer.id}`}
+                  />
+                  {selected ? (
+                    <SelectionHandles
+                      boxX={boxX}
+                      boxY={boxY}
+                      width={hitWidth}
+                      height={hitHeight}
+                      testId={`text-layer-${textLayer.id}`}
+                      onResize={(event) =>
+                        beginDrag(
+                          event,
+                          { kind: 'text', id: textLayer.id },
+                          'resize',
+                          textLayer.id,
+                        )
+                      }
+                      onRotate={(event) =>
+                        beginDrag(
+                          event,
+                          { kind: 'text', id: textLayer.id },
+                          'rotate',
+                          textLayer.id,
+                        )
+                      }
+                    />
+                  ) : null}
+                </g>
+              );
+            }
+            const layer = config.extraImages.find((entry) => entry.id === id);
+            if (!layer) return null;
             const selected = selectedId === layer.id;
-            const centerX = layer.xMm + layer.widthMm / 2;
-            const centerY = layer.yMm + layer.heightMm / 2;
+            const position = resolveImageLayerPosition(layer, card);
+            const centerX = position.xMm + layer.widthMm / 2;
+            const centerY = position.yMm + layer.heightMm / 2;
             const transform =
               layer.rotationDeg !== 0
                 ? `rotate(${layer.rotationDeg} ${centerX} ${centerY})`
                 : undefined;
             return (
-              <g key={`editor-image-handles-${layer.id}`} transform={transform}>
+              <g
+                key={`editor-image-handles-${layer.id}`}
+                transform={transform}
+              >
                 <rect
-                  x={layer.xMm}
-                  y={layer.yMm}
+                  x={position.xMm}
+                  y={position.yMm}
                   width={layer.widthMm}
                   height={layer.heightMm}
                   fill="transparent"
@@ -772,8 +1112,8 @@ export function CardEditor({
                 />
                 {selected ? (
                   <SelectionHandles
-                    boxX={layer.xMm}
-                    boxY={layer.yMm}
+                    boxX={position.xMm}
+                    boxY={position.yMm}
                     width={layer.widthMm}
                     height={layer.heightMm}
                     testId={`image-layer-${layer.id}`}
@@ -799,15 +1139,17 @@ export function CardEditor({
             );
           })}
 
-          <circle
-            cx={resolved.anchorXmm}
-            cy={resolved.baselineYmm}
-            r={0.7}
-            fill="#e0c270"
-            stroke="#0f172a"
-            strokeWidth={0.4}
-            pointerEvents="none"
-          />
+          {config.showName ? (
+            <circle
+              cx={resolved.anchorXmm}
+              cy={resolved.baselineYmm}
+              r={0.7}
+              fill="#e0c270"
+              stroke="#0f172a"
+              strokeWidth={0.4}
+              pointerEvents="none"
+            />
+          ) : null}
         </svg>
         {!image && !colorBackground ? (
           <div className="editor-no-image">
@@ -822,7 +1164,7 @@ export function CardEditor({
           {selectedId
             ? 'Arrastra para mover · esquinas para tamaño · círculo para rotar'
             : 'Selecciona un elemento en la tarjeta o en la lista'}{' '}
-          · X {resolved.anchorXmm.toFixed(1)} mm · Y {resolved.anchorYmm.toFixed(1)} mm
+          · X {selectedAnchor.x.toFixed(1)} mm · Y {selectedAnchor.y.toFixed(1)} mm
         </span>
         {resolved.autoFitted ? (
           <span className="auto-fit-badge">Autoajuste {resolved.fontSizePt} pt</span>

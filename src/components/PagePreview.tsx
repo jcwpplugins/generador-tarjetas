@@ -2,6 +2,11 @@ import { useId } from 'react';
 import type { PreparedDocument } from '../domain/types';
 import { PT_TO_MM } from '../domain/types';
 import { FONT_CSS_NAMES, resolveFontVariant } from '../domain/typography';
+import {
+  INITIAL_LAYER_ID,
+  NAME_ELEMENT_ID,
+  resolveElementOrder,
+} from '../domain/layers';
 
 function safeId(value: string): string {
   return value.replace(/[^a-zA-Z0-9_-]/g, '');
@@ -39,6 +44,7 @@ export function PagePreview({
       ? 'italic'
       : 'normal';
   const imageFit = prepared.config.fitMode === 'cover' ? 'slice' : 'meet';
+  const elementOrder = resolveElementOrder(prepared.config);
   const ariaLabel = `Página ${pageIndex + 1} de ${prepared.pages.length} con ${cards.length} tarjeta${cards.length === 1 ? '' : 's'}`;
 
   return (
@@ -86,23 +92,6 @@ export function PagePreview({
         const clip = `url(#${scope}-card-${card.index})`;
         const colorBackground = card.background.kind === 'color';
 
-        const textElement = (
-          <text
-            x={textX}
-            y={textY}
-            fill={template.color}
-            fontSize={card.text.fontSizePt * PT_TO_MM}
-            fontFamily={FONT_CSS_NAMES[template.family]}
-            fontWeight={fontWeight}
-            fontStyle={fontStyle}
-            opacity={template.opacity}
-            textAnchor="start"
-            xmlSpace="preserve"
-          >
-            {card.name}
-          </text>
-        );
-
         return (
           <g key={`card-visual-${card.index}`}>
             <g clipPath={clip}>
@@ -141,74 +130,172 @@ export function PagePreview({
                   Sin imagen
                 </text>
               ) : null}
-              {card.extraImages.map((layer) => {
-                const centerX = card.rect.x + layer.xMm + layer.widthMm / 2;
-                const centerY = card.rect.y + layer.yMm + layer.heightMm / 2;
-                const transform =
-                  layer.rotationDeg !== 0 || layer.flipX || layer.flipY
-                    ? `translate(${centerX} ${centerY}) rotate(${layer.rotationDeg}) scale(${layer.flipX ? -1 : 1} ${layer.flipY ? -1 : 1}) translate(${-centerX} ${-centerY})`
-                    : undefined;
-                return (
-                  <image
-                    key={`layer-image-${card.index}-${layer.id}`}
-                    href={layer.dataUrl}
-                    x={card.rect.x + layer.xMm}
-                    y={card.rect.y + layer.yMm}
-                    width={layer.widthMm}
-                    height={layer.heightMm}
-                    preserveAspectRatio="none"
-                    transform={transform}
-                    opacity={layer.opacity}
-                  />
-                );
-              })}
             </g>
-            {template.allowOverflow ? (
-              <g transform={rotationTransform}>{textElement}</g>
-            ) : (
-              <g clipPath={clip}>
-                <g transform={rotationTransform}>{textElement}</g>
-              </g>
-            )}
-            <g clipPath={clip}>
-              {card.extraTexts.map((layer) => {
-                const layerX = card.rect.x + layer.xMm;
-                const layerY = card.rect.y + layer.yMm;
+            {elementOrder.map((id) => {
+              if (id === NAME_ELEMENT_ID) {
+                if (!prepared.config.showName) return null;
+                const nameElement = (
+                  <text
+                    key={`name-${card.index}`}
+                    x={textX}
+                    y={textY}
+                    fill={template.color}
+                    fontSize={card.text.fontSizePt * PT_TO_MM}
+                    fontFamily={FONT_CSS_NAMES[template.family]}
+                    fontWeight={fontWeight}
+                    fontStyle={fontStyle}
+                    opacity={template.opacity}
+                    textAnchor="start"
+                    xmlSpace="preserve"
+                  >
+                    {card.name}
+                  </text>
+                );
+                return template.allowOverflow ? (
+                  <g key={`name-wrap-${card.index}`} transform={rotationTransform}>
+                    {nameElement}
+                  </g>
+                ) : (
+                  <g key={`name-wrap-${card.index}`} clipPath={clip}>
+                    <g transform={rotationTransform}>{nameElement}</g>
+                  </g>
+                );
+              }
+              if (id === INITIAL_LAYER_ID) {
+                const layer = prepared.config.initialLayer;
+                if (
+                  !prepared.config.showInitial ||
+                  !layer ||
+                  card.initial === null
+                ) {
+                  return null;
+                }
+                const initialPosition = card.initialPosition ?? {
+                  xMm: layer.xMm,
+                  yMm: layer.yMm,
+                };
+                const initialX = card.rect.x + initialPosition.xMm;
+                const initialY = card.rect.y + initialPosition.yMm;
                 const variant = resolveFontVariant(
                   layer.fontFamily,
                   layer.bold,
                   layer.italic,
                 );
-                const layerWeight =
+                const initialWeight =
                   variant === 'bold' || variant === 'bolditalic' ? 700 : 400;
-                const layerStyle =
+                const initialStyle =
                   variant === 'italic' || variant === 'bolditalic'
                     ? 'italic'
                     : 'normal';
-                const layerTransform =
+                const initialTransform =
                   layer.rotationDeg !== 0
-                    ? `rotate(${layer.rotationDeg} ${layerX} ${layerY})`
+                    ? `rotate(${layer.rotationDeg} ${initialX} ${initialY})`
                     : undefined;
                 return (
+                  <g key={`initial-wrap-${card.index}`} clipPath={clip}>
+                    <text
+                      key={`initial-${card.index}`}
+                      x={initialX}
+                      y={initialY}
+                      fill={layer.color}
+                      fontSize={layer.fontSizePt * PT_TO_MM}
+                      fontFamily={FONT_CSS_NAMES[layer.fontFamily]}
+                      fontWeight={initialWeight}
+                      fontStyle={initialStyle}
+                      opacity={layer.opacity}
+                      textAnchor="start"
+                      xmlSpace="preserve"
+                      transform={initialTransform}
+                    >
+                      {card.initial}
+                    </text>
+                  </g>
+                );
+              }
+              const layerImage = card.extraImages.find(
+                (layer) => layer.id === id,
+              );
+              if (layerImage) {
+                const imagePosition = prepared.layerPositions[layerImage.id] ?? {
+                  xMm: layerImage.xMm,
+                  yMm: layerImage.yMm,
+                };
+                const centerX =
+                  card.rect.x + imagePosition.xMm + layerImage.widthMm / 2;
+                const centerY =
+                  card.rect.y + imagePosition.yMm + layerImage.heightMm / 2;
+                const transform =
+                  layerImage.rotationDeg !== 0 ||
+                  layerImage.flipX ||
+                  layerImage.flipY
+                    ? `translate(${centerX} ${centerY}) rotate(${layerImage.rotationDeg}) scale(${layerImage.flipX ? -1 : 1} ${layerImage.flipY ? -1 : 1}) translate(${-centerX} ${-centerY})`
+                    : undefined;
+                return (
+                  <g
+                    key={`layer-image-wrap-${card.index}-${layerImage.id}`}
+                    clipPath={clip}
+                  >
+                    <image
+                      key={`layer-image-${card.index}-${layerImage.id}`}
+                      href={layerImage.dataUrl}
+                      x={card.rect.x + imagePosition.xMm}
+                      y={card.rect.y + imagePosition.yMm}
+                      width={layerImage.widthMm}
+                      height={layerImage.heightMm}
+                      preserveAspectRatio="none"
+                      transform={transform}
+                      opacity={layerImage.opacity}
+                    />
+                  </g>
+                );
+              }
+              const layerText = card.extraTexts.find((layer) => layer.id === id);
+              if (!layerText) return null;
+              const textPosition = prepared.layerPositions[layerText.id] ?? {
+                xMm: layerText.xMm,
+                yMm: layerText.yMm,
+              };
+              const layerX = card.rect.x + textPosition.xMm;
+              const layerY = card.rect.y + textPosition.yMm;
+              const variant = resolveFontVariant(
+                layerText.fontFamily,
+                layerText.bold,
+                layerText.italic,
+              );
+              const layerWeight =
+                variant === 'bold' || variant === 'bolditalic' ? 700 : 400;
+              const layerStyle =
+                variant === 'italic' || variant === 'bolditalic'
+                  ? 'italic'
+                  : 'normal';
+              const layerTransform =
+                layerText.rotationDeg !== 0
+                  ? `rotate(${layerText.rotationDeg} ${layerX} ${layerY})`
+                  : undefined;
+              return (
+                <g
+                  key={`layer-text-wrap-${card.index}-${layerText.id}`}
+                  clipPath={clip}
+                >
                   <text
-                    key={`layer-text-${card.index}-${layer.id}`}
+                    key={`layer-text-${card.index}-${layerText.id}`}
                     x={layerX}
                     y={layerY}
-                    fill={layer.color}
-                    fontSize={layer.fontSizePt * PT_TO_MM}
-                    fontFamily={FONT_CSS_NAMES[layer.fontFamily]}
+                    fill={layerText.color}
+                    fontSize={layerText.fontSizePt * PT_TO_MM}
+                    fontFamily={FONT_CSS_NAMES[layerText.fontFamily]}
                     fontWeight={layerWeight}
                     fontStyle={layerStyle}
-                    opacity={layer.opacity}
+                    opacity={layerText.opacity}
                     textAnchor="start"
                     xmlSpace="preserve"
                     transform={layerTransform}
                   >
-                    {layer.text}
+                    {layerText.text}
                   </text>
-                );
-              })}
-            </g>
+                </g>
+              );
+            })}
             {showGuides || prepared.config.print.cutLines ? (
               <rect
                 x={card.rect.x}

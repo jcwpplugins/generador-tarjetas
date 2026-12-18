@@ -5,6 +5,7 @@ import type {
   ResolvedText,
   TextTemplate,
 } from './types';
+import { rotateOffsetMm } from './geometry';
 import { FONT_FAMILIES, PT_TO_MM } from './types';
 
 export type FontVariant = 'regular' | 'bold' | 'italic' | 'bolditalic';
@@ -13,7 +14,7 @@ export interface FontDefinition {
   label: string;
   /** Local @font-face family, self-hosted for preview and PDF parity. */
   cssName: string;
-  category: 'Sans' | 'Redonda' | 'Display' | 'Script';
+  category: 'Sans' | 'Redonda' | 'Display' | 'Script' | 'Serif';
   files: Record<FontVariant, string>;
   supportsBold: boolean;
   supportsItalic: boolean;
@@ -253,6 +254,20 @@ export const FONT_CATALOG: Record<FontFamily, FontDefinition> = {
     supportsItalic: false,
     fallbackAverageWidth: 0.45,
   },
+  'times-new-roman': {
+    label: 'Times New Roman',
+    cssName: 'Tarjetas Times New Roman',
+    category: 'Serif',
+    files: {
+      regular: 'times-new-roman-400-normal.ttf',
+      bold: 'times-new-roman-700-normal.ttf',
+      italic: 'times-new-roman-400-italic.ttf',
+      bolditalic: 'times-new-roman-700-italic.ttf',
+    },
+    supportsBold: true,
+    supportsItalic: true,
+    fallbackAverageWidth: 0.5,
+  },
 };
 
 export const FONT_FAMILY_LABELS = Object.fromEntries(
@@ -288,6 +303,7 @@ export function resolveFontVariant(
   const definition = FONT_CATALOG[family];
   const requested = fontVariant(bold, italic);
   if (requested === 'bolditalic') {
+    if (definition.supportsBold && definition.supportsItalic) return 'bolditalic';
     if (definition.supportsBold) return 'bold';
     if (definition.supportsItalic) return 'italic';
     return 'regular';
@@ -370,6 +386,78 @@ export function textWidthMm(
   return (metrics.advanceWidthUnits(text) / metrics.unitsPerEm) * sizePt * PT_TO_MM;
 }
 
+/**
+ * Visible ink box of a single-line text relative to its baseline-left origin,
+ * in millimetres with Y pointing down. When the metrics provide real outline
+ * bounds, the box follows the painted glyphs; otherwise it falls back to the
+ * typographic advance/ascent/descent band so measurements remain predictable.
+ */
+export interface TextInkBoxMm {
+  minXMm: number;
+  maxXMm: number;
+  minYMm: number;
+  maxYMm: number;
+  widthMm: number;
+  heightMm: number;
+  /** Positive distance above the baseline (top = -ascentMm). */
+  ascentMm: number;
+  /** Positive distance below the baseline (bottom = descentMm). */
+  descentMm: number;
+  /** Box centre relative to the baseline-left origin. */
+  centerXMm: number;
+  centerYMm: number;
+  /** True when the values come from real glyph outline bounds. */
+  inkBased: boolean;
+}
+
+export function measureTextInk(
+  text: string,
+  sizePt: number,
+  metrics: FontMetrics,
+): TextInkBoxMm {
+  const unitsPerEm = metrics.unitsPerEm > 0 ? metrics.unitsPerEm : 1000;
+  const scale = (sizePt * PT_TO_MM) / unitsPerEm;
+  const raw = metrics.textBoundsUnits?.(text) ?? null;
+  let minX = 0;
+  let maxX = metrics.advanceWidthUnits(text);
+  let minY = metrics.descent;
+  let maxY = metrics.ascent;
+  let inkBased = false;
+  if (
+    raw &&
+    Number.isFinite(raw.minX) &&
+    Number.isFinite(raw.minY) &&
+    Number.isFinite(raw.maxX) &&
+    Number.isFinite(raw.maxY) &&
+    raw.maxX >= raw.minX &&
+    raw.maxY >= raw.minY &&
+    (raw.maxX > raw.minX || raw.maxY > raw.minY)
+  ) {
+    minX = raw.minX;
+    maxX = raw.maxX;
+    minY = raw.minY;
+    maxY = raw.maxY;
+    inkBased = true;
+  }
+  const minXMm = minX * scale;
+  const maxXMm = maxX * scale;
+  const minYMm = -maxY * scale;
+  const maxYMm = -minY * scale;
+  return {
+    minXMm,
+    maxXMm,
+    minYMm,
+    maxYMm,
+    widthMm: Math.max(0, maxXMm - minXMm),
+    heightMm: Math.max(0, maxYMm - minYMm),
+    ascentMm: maxY * scale,
+    descentMm: -minY * scale,
+    centerXMm: ((minX + maxX) / 2) * scale,
+    centerYMm: -((minY + maxY) / 2) * scale,
+    inkBased,
+  };
+}
+
 export function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
 }
@@ -416,13 +504,23 @@ export interface ResolveTextOptions {
   sizeOverridePt?: number;
 }
 
-export function resolveText(
+interface ResolvedTemplateBase {
+  size: number;
+  autoFitted: boolean;
+  widthMm: number;
+  ascentMm: number;
+  descentMm: number;
+  heightMm: number;
+  ink: TextInkBoxMm;
+}
+
+function measureTemplateText(
   text: string,
   template: TextTemplate,
   card: CardSize,
-  options: ResolveTextOptions = {},
-): ResolvedText {
-  const metrics = resolveFontMetrics(options.metrics, template.family);
+  metrics: FontMetrics,
+  sizeOverridePt?: number,
+): ResolvedTemplateBase {
   const baseSize = clamp(
     Number.isFinite(template.fontSizePt) ? template.fontSizePt : 18,
     1,
@@ -439,10 +537,10 @@ export function resolveText(
       ? Math.min(configuredMax, card.widthMm)
       : card.widthMm;
 
-  let size = options.sizeOverridePt ?? baseSize;
+  let size = sizeOverridePt ?? baseSize;
   let autoFitted = false;
 
-  if (!options.sizeOverridePt && template.autoFit) {
+  if (!sizeOverridePt && template.autoFit) {
     const widthAtBase = textWidthMm(text, baseSize, metrics);
     if (widthAtBase > maxWidthMm + 1e-6) {
       const target = (baseSize * maxWidthMm) / widthAtBase;
@@ -451,29 +549,101 @@ export function resolveText(
     }
   }
 
-  const width = textWidthMm(text, size, metrics);
-  const ascent = (metrics.ascent / metrics.unitsPerEm) * size * PT_TO_MM;
-  const descent = (-metrics.descent / metrics.unitsPerEm) * size * PT_TO_MM;
-  const height = ascent + descent;
+  const widthMm = textWidthMm(text, size, metrics);
+  const ascentMm = (metrics.ascent / metrics.unitsPerEm) * size * PT_TO_MM;
+  const descentMm = (-metrics.descent / metrics.unitsPerEm) * size * PT_TO_MM;
+  return {
+    size,
+    autoFitted,
+    widthMm,
+    ascentMm,
+    descentMm,
+    heightMm: ascentMm + descentMm,
+    ink: measureTextInk(text, size, metrics),
+  };
+}
 
-  const anchorX = template.allowOverflow
-    ? template.xMm
-    : clampAnchorX(template.xMm, width, card.widthMm, template.hAlign);
-  const anchorY = template.allowOverflow
-    ? template.yMm
-    : clampAnchorY(template.yMm, height, card.heightMm, template.vAlign);
+function centeredTemplateAnchorX(
+  template: TextTemplate,
+  base: ResolvedTemplateBase,
+  card: CardSize,
+): number {
+  const rotated = rotateOffsetMm(
+    base.ink.centerXMm,
+    base.ink.centerYMm,
+    template.rotationDeg,
+  );
+  const leftMm = card.widthMm / 2 - rotated.dxMm;
+  switch (template.hAlign) {
+    case 'left':
+      return leftMm;
+    case 'right':
+      return leftMm + base.widthMm;
+    case 'center':
+    default:
+      return leftMm + base.widthMm / 2;
+  }
+}
+
+function centeredTemplateAnchorY(
+  template: TextTemplate,
+  base: ResolvedTemplateBase,
+  card: CardSize,
+): number {
+  const rotated = rotateOffsetMm(
+    base.ink.centerXMm,
+    base.ink.centerYMm,
+    template.rotationDeg,
+  );
+  const baselineY = card.heightMm / 2 - rotated.dyMm;
+  switch (template.vAlign) {
+    case 'top':
+      return baselineY - base.ascentMm;
+    case 'bottom':
+      return baselineY + base.descentMm;
+    case 'middle':
+    default:
+      return baselineY - (base.ascentMm - base.descentMm) / 2;
+  }
+}
+
+export function resolveText(
+  text: string,
+  template: TextTemplate,
+  card: CardSize,
+  options: ResolveTextOptions = {},
+): ResolvedText {
+  const metrics = resolveFontMetrics(options.metrics, template.family);
+  const base = measureTemplateText(
+    text,
+    template,
+    card,
+    metrics,
+    options.sizeOverridePt,
+  );
+
+  const anchorX = template.centerX
+    ? centeredTemplateAnchorX(template, base, card)
+    : template.allowOverflow
+      ? template.xMm
+      : clampAnchorX(template.xMm, base.widthMm, card.widthMm, template.hAlign);
+  const anchorY = template.centerY
+    ? centeredTemplateAnchorY(template, base, card)
+    : template.allowOverflow
+      ? template.yMm
+      : clampAnchorY(template.yMm, base.heightMm, card.heightMm, template.vAlign);
 
   let baselineFromAnchor: number;
   switch (template.vAlign) {
     case 'top':
-      baselineFromAnchor = ascent;
+      baselineFromAnchor = base.ascentMm;
       break;
     case 'bottom':
-      baselineFromAnchor = -descent;
+      baselineFromAnchor = -base.descentMm;
       break;
     case 'middle':
     default:
-      baselineFromAnchor = (ascent - descent) / 2;
+      baselineFromAnchor = (base.ascentMm - base.descentMm) / 2;
       break;
   }
 
@@ -482,20 +652,24 @@ export function resolveText(
     template.hAlign === 'left'
       ? anchorX
       : template.hAlign === 'right'
-        ? anchorX - width
-        : anchorX - width / 2;
+        ? anchorX - base.widthMm
+        : anchorX - base.widthMm / 2;
 
   return {
-    fontSizePt: size,
-    widthMm: width,
-    ascentMm: ascent,
-    descentMm: descent,
-    heightMm: height,
+    fontSizePt: base.size,
+    widthMm: base.widthMm,
+    ascentMm: base.ascentMm,
+    descentMm: base.descentMm,
+    heightMm: base.heightMm,
     anchorXmm: anchorX,
     anchorYmm: anchorY,
     baselineYmm: baselineY,
     leftMm: left,
-    autoFitted,
+    inkLeftOffsetMm: base.ink.minXMm,
+    inkTopOffsetMm: base.ink.minYMm,
+    inkWidthMm: base.ink.widthMm,
+    inkHeightMm: base.ink.heightMm,
+    autoFitted: base.autoFitted,
   };
 }
 
@@ -509,6 +683,38 @@ export function centerTemplate(
     xMm: card.widthMm / 2,
     yMm: card.heightMm / 2,
   };
+}
+
+/**
+ * Text-template anchor X that centres the visible text box horizontally in the
+ * card, honouring `hAlign`. The template anchor is not always the box centre:
+ * with left/right alignment it is the corresponding advance edge.
+ */
+export function centerTemplateX(
+  template: TextTemplate,
+  text: string,
+  card: CardSize,
+  metrics?: FontMetrics | null,
+): number {
+  const resolvedMetrics = resolveFontMetrics(metrics, template.family);
+  const base = measureTemplateText(text, template, card, resolvedMetrics);
+  return centeredTemplateAnchorX(template, base, card);
+}
+
+/**
+ * Text-template anchor Y that centres the visible text box vertically in the
+ * card, honouring `vAlign`. For top/bottom alignment the anchor is a box edge
+ * rather than the box centre.
+ */
+export function centerTemplateY(
+  template: TextTemplate,
+  text: string,
+  card: CardSize,
+  metrics?: FontMetrics | null,
+): number {
+  const resolvedMetrics = resolveFontMetrics(metrics, template.family);
+  const base = measureTemplateText(text, template, card, resolvedMetrics);
+  return centeredTemplateAnchorY(template, base, card);
 }
 
 export function createDefaultTemplate(card: CardSize): TextTemplate {
@@ -528,6 +734,8 @@ export function createDefaultTemplate(card: CardSize): TextTemplate {
     minFontSizePt: 6,
     allowOverflow: false,
     opacity: 1,
+    centerX: false,
+    centerY: false,
   };
 }
 
