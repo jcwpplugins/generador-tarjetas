@@ -406,6 +406,26 @@ describe('colours and fonts', () => {
     expect(fontAssetPath('times-new-roman', true, true)).toBe(
       '/fonts/google/times-new-roman-700-italic.ttf',
     );
-    expect(FONT_FAMILIES).toHaveLength(17);
+    expect(FONT_CATALOG.bellarina).toMatchObject({
+      label: 'Bellarina',
+      cssName: 'Tarjetas Bellarina',
+      category: 'Script',
+      supportsBold: false,
+      supportsItalic: false,
+    });
+    expect(fontAssetPath('bellarina', false, false)).toBe(
+      '/fonts/google/bellarina-400-normal.otf',
+    );
+    expect(FONT_CATALOG['photograph-signature']).toMatchObject({
+      label: 'Photograph Signature',
+      cssName: 'Tarjetas Photograph Signature',
+      category: 'Script',
+      supportsBold: false,
+      supportsItalic: false,
+    });
+    expect(fontAssetPath('photograph-signature', true, true)).toBe(
+      '/fonts/google/photograph-signature-400-normal.ttf',
+    );
+    expect(FONT_FAMILIES).toHaveLength(19);
   });
 });

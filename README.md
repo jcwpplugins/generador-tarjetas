@@ -46,7 +46,7 @@ misma geometría física en milímetros.
   por tarjeta para la inicial. Las imágenes además se pueden voltear en horizontal y en
   vertical, salir de la tarjeta para recortar la zona visible y ajustar su
   transparencia.
-- **17 familias tipográficas** (16 de Google Fonts y Times New Roman) con selector
+- **19 familias tipográficas** (18 de Google Fonts y Times New Roman) con selector
   visual: cada opción se muestra con su propia tipografía. Negrita y cursiva solo se
   habilitan cuando la familia publica ese corte real, de modo que la vista previa y
   el PDF nunca difieren.
@@ -118,7 +118,7 @@ tarjeta con los valores tipográficos por defecto, sin tocar nombres, capas ni f
 
 ## Tipografías
 
-El selector incluye las 16 familias de Google Fonts del encargo y Times New Roman,
+El selector incluye las 18 familias de Google Fonts y Times New Roman,
 cada una representada con su propia tipografía:
 
 | Familia | Cortes reales incluidos |
@@ -129,7 +129,7 @@ cada una representada con su propia tipografía:
 | Londrina Solid | regular y negrita |
 | Fruktur | regular y cursiva |
 | Times New Roman | regular, negrita, cursiva y negrita cursiva |
-| Anton SC, Bowlby One, Bowlby One SC, Cherry Bomb One, Chicle, Kavoon, Knewave, Luckiest Guy, Rubik Spray Paint, Staatliches, Pacifico | regular |
+| Anton SC, Bowlby One, Bowlby One SC, Cherry Bomb One, Chicle, Kavoon, Knewave, Luckiest Guy, Rubik Spray Paint, Staatliches, Pacifico, Bellarina, Photograph Signature | regular |
 
 Los TTF se sirven localmente desde `public/fonts/google/` y son los mismos que
 `pdf-lib` incrusta en el PDF, así que las métricas de la vista previa coinciden con
@@ -186,7 +186,7 @@ La suite usa Vitest + Testing Library + `pdfjs-dist`:
   del texto vectorial, color renderizado, imagen, capas de texto e imagen, fondo por
   color, autoajuste, cortes, rechazo de documentos inválidos y presencia de todos los
   TTF del catálogo.
-- `tests/pdf/fonts-render.test.ts`: renderiza un PDF con cada una de las 17 familias
+- `tests/pdf/fonts-render.test.ts`: renderiza un PDF con cada una de las 19 familias
   y comprueba que el texto vectorial pinta píxeles del color configurado.
 - `tests/ui/App.test.tsx`: resumen inicial, 4 tarjetas/página, cambio de nombres,
   errores, orientación, estilos en vivo, selector de fuentes con vista previa por
@@ -234,7 +234,7 @@ src/
   App.tsx       # estado, composición y acciones
 public/
   fonts/
-    google/     # 29 TTF (16 familias de Google Fonts + 4 cortes de Times New Roman) + OFL.txt
+    google/     # 31 archivos (27 de Google Fonts, Bellarina en OTF, + 4 cortes de Times New Roman) + OFL.txt
   sample-background.png
 scripts/        # generación y verificación del PDF de ejemplo
 tests/          # pruebas unitarias, de integración, PDF y UI
@@ -267,7 +267,7 @@ Otras decisiones:
 - El nombre se dibuja como contornos vectoriales del mismo TTF que usa la vista
   previa, sin incrustar la fuente: pdf-lib corrompe el PDF con varias familias
   (Anton SC, Pacifico, Inter) tanto al incrustar la fuente completa como al generar
-  un subconjunto. Así el PDF coincide con la vista previa en las 17 familias, pero
+  un subconjunto. Así el PDF coincide con la vista previa en las 19 familias, pero
   el texto no es seleccionable.
 - Solo se admite A4; el tipo `PaperFormat` deja la puerta abierta a otros tamaños.
 

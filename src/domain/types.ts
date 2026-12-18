@@ -34,6 +34,8 @@ export const FONT_FAMILIES = [
   'rubik-spray-paint',
   'staatliches',
   'pacifico',
+  'bellarina',
+  'photograph-signature',
   'times-new-roman',
 ] as const;
 
