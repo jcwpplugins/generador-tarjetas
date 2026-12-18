@@ -240,6 +240,10 @@ describe('application interface', () => {
     expect(trigger).toHaveTextContent('Inter');
 
     await user.click(trigger);
+    const listbox = screen.getByRole('listbox');
+    expect(listbox.parentElement).toBe(document.body);
+    expect(listbox.style.position).toBe('fixed');
+    expect(listbox.closest('.card-prop-pop')).toBeNull();
     const options = screen.getAllByRole('option');
     expect(options).toHaveLength(17);
     const pacifico = screen.getByRole('option', { name: 'Pacifico' });

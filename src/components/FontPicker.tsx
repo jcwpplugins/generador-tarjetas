@@ -1,8 +1,23 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
+import { createPortal } from 'react-dom';
 import { Check, ChevronDown } from 'lucide-react';
 import type { FontFamily } from '../domain/types';
 import { FONT_FAMILIES } from '../domain/types';
 import { FONT_CATALOG } from '../domain/typography';
+
+interface MenuPosition {
+  left: number;
+  width: number;
+  maxHeight: number;
+  top?: number;
+  bottom?: number;
+}
 
 export function FontPicker({
   value,
@@ -12,26 +27,87 @@ export function FontPicker({
   onChange: (family: FontFamily) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const [openUp, setOpenUp] = useState(false);
-  const [menuMaxHeight, setMenuMaxHeight] = useState(330);
+  const [position, setPosition] = useState<MenuPosition | null>(null);
   const [activeIndex, setActiveIndex] = useState(() =>
     Math.max(0, FONT_FAMILIES.indexOf(value)),
   );
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
+  const menuRef = useRef<HTMLUListElement>(null);
   const optionRefs = useRef<Array<HTMLLIElement | null>>([]);
   const baseId = useId();
   const labelId = `${baseId}-label`;
   const listId = `${baseId}-list`;
   const current = FONT_CATALOG[value];
+  const positioned = position !== null;
 
   useEffect(() => {
     setActiveIndex(Math.max(0, FONT_FAMILIES.indexOf(value)));
   }, [value]);
 
+  // Anchor the menu to the trigger using fixed viewport coordinates. Rendering
+  // it in a portal keeps it out of the property popup and card editor scroll
+  // containers, so there is only one scrollbar and nothing clips the list.
+  useLayoutEffect(() => {
+    if (!open) {
+      setPosition(null);
+      return;
+    }
+    const update = () => {
+      const trigger = triggerRef.current;
+      if (!trigger) return;
+      const rect = trigger.getBoundingClientRect();
+      const viewportWidth =
+        window.innerWidth ||
+        document.documentElement.clientWidth ||
+        1024;
+      const viewportHeight =
+        window.innerHeight ||
+        document.documentElement.clientHeight ||
+        768;
+      const margin = 8;
+      const gap = 6;
+      const width = Math.min(
+        Math.max(rect.width, 300),
+        Math.max(200, viewportWidth - margin * 2),
+      );
+      const left = Math.min(
+        Math.max(margin, rect.left),
+        Math.max(margin, viewportWidth - margin - width),
+      );
+      const spaceBelow = Math.max(0, viewportHeight - rect.bottom - margin - gap);
+      const spaceAbove = Math.max(0, rect.top - margin - gap);
+      const openUp = spaceAbove > spaceBelow && spaceBelow < 240;
+      const available = Math.max(spaceAbove, spaceBelow);
+      const maxHeight = Math.min(330, Math.max(120, Math.floor(available)));
+      setPosition(
+        openUp
+          ? {
+              left,
+              width,
+              maxHeight,
+              bottom: viewportHeight - rect.top + gap,
+            }
+          : {
+              left,
+              width,
+              maxHeight,
+              top: rect.bottom + gap,
+            },
+      );
+    };
+    update();
+    window.addEventListener('resize', update);
+    window.addEventListener('scroll', update, true);
+    return () => {
+      window.removeEventListener('resize', update);
+      window.removeEventListener('scroll', update, true);
+    };
+  }, [open]);
+
   useEffect(() => {
-    if (!open) return;
+    if (!open || !positioned) return;
     listRef.current?.focus({ preventScroll: true });
     const list = listRef.current;
     const option = optionRefs.current[activeIndex];
@@ -42,27 +118,18 @@ export function FontPicker({
     else if (bottom > list.scrollTop + list.clientHeight) {
       list.scrollTop = bottom - list.clientHeight;
     }
-  }, [open, activeIndex]);
-
-  useEffect(() => {
-    if (!open) return;
-    // The picker lives in a scrollable sidebar; flip the menu upwards when the
-    // remaining space below the trigger is too small to show it.
-    const trigger = triggerRef.current;
-    const scroller = trigger?.closest<HTMLElement>('.sidebar');
-    if (!trigger || !scroller) return;
-    const triggerRect = trigger.getBoundingClientRect();
-    const scrollerRect = scroller.getBoundingClientRect();
-    const spaceBelow = scrollerRect.bottom - triggerRect.bottom - 12;
-    const spaceAbove = triggerRect.top - scrollerRect.top - 12;
-    setOpenUp(spaceAbove > spaceBelow);
-    setMenuMaxHeight(Math.max(180, Math.floor(Math.max(spaceAbove, spaceBelow))));
-  }, [open]);
+  }, [open, positioned, activeIndex]);
 
   useEffect(() => {
     if (!open) return;
     const handlePointerDown = (event: PointerEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+      const target = event.target as Node;
+      if (
+        !rootRef.current?.contains(target) &&
+        !menuRef.current?.contains(target)
+      ) {
+        setOpen(false);
+      }
     };
     document.addEventListener('pointerdown', handlePointerDown);
     return () => document.removeEventListener('pointerdown', handlePointerDown);
@@ -118,7 +185,11 @@ export function FontPicker({
         if (letter.length !== 1 || !/[a-z0-9]/.test(letter)) return;
         for (let offset = 1; offset <= FONT_FAMILIES.length; offset += 1) {
           const index = (activeIndex + offset) % FONT_FAMILIES.length;
-          if (FONT_CATALOG[FONT_FAMILIES[index]].label.toLowerCase().startsWith(letter)) {
+          if (
+            FONT_CATALOG[FONT_FAMILIES[index]].label
+              .toLowerCase()
+              .startsWith(letter)
+          ) {
             setActiveIndex(index);
             return;
           }
@@ -126,6 +197,68 @@ export function FontPicker({
       }
     }
   }
+
+  const menu =
+    open && position ? (
+      <ul
+        ref={(node) => {
+          menuRef.current = node;
+          listRef.current = node;
+        }}
+        id={listId}
+        role="listbox"
+        aria-labelledby={labelId}
+        aria-activedescendant={`${baseId}-${FONT_FAMILIES[activeIndex]}`}
+        tabIndex={-1}
+        className={`font-menu${position.bottom !== undefined ? ' is-above' : ''}`}
+        style={{
+          position: 'fixed',
+          left: position.left,
+          width: position.width,
+          maxHeight: position.maxHeight,
+          top: position.top,
+          bottom: position.bottom,
+        }}
+        onKeyDown={handleListKeyDown}
+      >
+        {FONT_FAMILIES.map((family, index) => {
+          const definition = FONT_CATALOG[family];
+          const selected = family === value;
+          return (
+            <li
+              key={family}
+              id={`${baseId}-${family}`}
+              ref={(node) => {
+                optionRefs.current[index] = node;
+              }}
+              role="option"
+              aria-label={definition.label}
+              aria-selected={selected}
+              className={`font-option${selected ? ' is-selected' : ''}${
+                index === activeIndex ? ' is-active' : ''
+              }`}
+              onClick={() => choose(family)}
+              onMouseEnter={() => setActiveIndex(index)}
+            >
+              <span
+                className="font-option-name"
+                style={{ fontFamily: definition.cssName }}
+              >
+                {definition.label}
+              </span>
+              <span className="font-option-meta">
+                {definition.category}
+                {definition.supportsBold ? ' · Negrita' : ''}
+                {definition.supportsItalic ? ' · Cursiva' : ''}
+              </span>
+              {selected ? (
+                <Check size={15} className="font-option-check" />
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+    ) : null;
 
   return (
     <div className="field font-picker" ref={rootRef}>
@@ -153,54 +286,9 @@ export function FontPicker({
         <ChevronDown size={16} className="font-trigger-chevron" />
       </button>
 
-      {open ? (
-        <ul
-          ref={listRef}
-          id={listId}
-          role="listbox"
-          aria-labelledby={labelId}
-          aria-activedescendant={`${baseId}-${FONT_FAMILIES[activeIndex]}`}
-          tabIndex={-1}
-          className={`font-menu${openUp ? ' is-above' : ''}`}
-          style={{ maxHeight: menuMaxHeight }}
-          onKeyDown={handleListKeyDown}
-        >
-          {FONT_FAMILIES.map((family, index) => {
-            const definition = FONT_CATALOG[family];
-            const selected = family === value;
-            return (
-              <li
-                key={family}
-                id={`${baseId}-${family}`}
-                ref={(node) => {
-                  optionRefs.current[index] = node;
-                }}
-                role="option"
-                aria-label={definition.label}
-                aria-selected={selected}
-                className={`font-option${selected ? ' is-selected' : ''}${
-                  index === activeIndex ? ' is-active' : ''
-                }`}
-                onClick={() => choose(family)}
-                onMouseEnter={() => setActiveIndex(index)}
-              >
-                <span
-                  className="font-option-name"
-                  style={{ fontFamily: definition.cssName }}
-                >
-                  {definition.label}
-                </span>
-                <span className="font-option-meta">
-                  {definition.category}
-                  {definition.supportsBold ? ' · Negrita' : ''}
-                  {definition.supportsItalic ? ' · Cursiva' : ''}
-                </span>
-                {selected ? <Check size={15} className="font-option-check" /> : null}
-              </li>
-            );
-          })}
-        </ul>
-      ) : null}
+      {menu && typeof document !== 'undefined'
+        ? createPortal(menu, document.body)
+        : null}
     </div>
   );
 }
