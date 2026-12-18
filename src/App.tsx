@@ -695,13 +695,6 @@ export default function App() {
     setZoom(fitZoomPct(available, prepared.layout.page.widthMm));
   }
 
-  // Start with the whole A4 sheet visible so preview and PDF never disagree
-  // because the page is cropped by the preview panel.
-  useEffect(() => {
-    handleFit();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   const statusTone = errors.length > 0 ? 'error' : warnings.length > 0 ? 'warning' : ready ? 'ready' : 'neutral';
   const statusLabel =
     errors.length > 0
