@@ -38,6 +38,7 @@ export const FONT_FAMILIES = [
   'photograph-signature',
   'amarillo',
   'charline',
+  'crafting',
   'times-new-roman',
 ] as const;
 

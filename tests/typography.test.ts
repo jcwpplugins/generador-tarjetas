@@ -446,6 +446,16 @@ describe('colours and fonts', () => {
     expect(fontAssetPath('charline', true, true)).toBe(
       '/fonts/google/charline-400-normal.otf',
     );
-    expect(FONT_FAMILIES).toHaveLength(21);
+    expect(FONT_CATALOG.crafting).toMatchObject({
+      label: 'Crafting',
+      cssName: 'Tarjetas Crafting',
+      category: 'Script',
+      supportsBold: false,
+      supportsItalic: false,
+    });
+    expect(fontAssetPath('crafting', false, false)).toBe(
+      '/fonts/google/crafting-400-normal.ttf',
+    );
+    expect(FONT_FAMILIES).toHaveLength(22);
   });
 });

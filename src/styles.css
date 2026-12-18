@@ -198,6 +198,14 @@
 }
 
 @font-face {
+  font-family: 'Tarjetas Crafting';
+  src: url('/fonts/google/crafting-400-normal.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
   font-family: 'Tarjetas Times New Roman';
   src: url('/fonts/google/times-new-roman-400-normal.ttf') format('truetype');
   font-weight: 400;

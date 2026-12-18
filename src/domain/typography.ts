@@ -310,6 +310,20 @@ export const FONT_CATALOG: Record<FontFamily, FontDefinition> = {
     supportsItalic: false,
     fallbackAverageWidth: 0.61,
   },
+  crafting: {
+    label: 'Crafting',
+    cssName: 'Tarjetas Crafting',
+    category: 'Script',
+    files: {
+      regular: 'crafting-400-normal.ttf',
+      bold: 'crafting-400-normal.ttf',
+      italic: 'crafting-400-normal.ttf',
+      bolditalic: 'crafting-400-normal.ttf',
+    },
+    supportsBold: false,
+    supportsItalic: false,
+    fallbackAverageWidth: 0.36,
+  },
   'times-new-roman': {
     label: 'Times New Roman',
     cssName: 'Tarjetas Times New Roman',
