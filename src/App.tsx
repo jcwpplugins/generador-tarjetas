@@ -47,8 +47,11 @@ import {
 } from './domain/persistence';
 import {
   clearStoredImage,
+  deleteDesignImage,
   isImageStoreAvailable,
+  loadDesignImage,
   loadStoredImage,
+  saveDesignImage,
   saveStoredImage,
 } from './domain/imageStore';
 import type { BackgroundImage } from './domain/types';
@@ -581,13 +584,26 @@ export default function App() {
     }));
   }
 
-  function handleOpenDesign(id: string) {
+  async function handleOpenDesign(id: string) {
     const design = designs.find((entry) => entry.id === id);
     if (!design) return;
     userTouchedImage.current = true;
     restoreNameSelection.current = false;
     restoreInitialSelection.current = false;
-    setConfig(design.config);
+    let nextConfig = design.config;
+    if (design.imageStore === 'indexeddb' && design.hasImage && imageStoreAvailable) {
+      try {
+        const image = await loadDesignImage(design.id);
+        nextConfig = { ...design.config, image };
+      } catch {
+        setToast({
+          tone: 'error',
+          message:
+            'No se pudo recuperar la imagen de fondo del diseño. Vuelve a cargarla.',
+        });
+      }
+    }
+    setConfig(nextConfig);
     setActiveDesignId(design.id);
     setPageIndex(0);
     setSelectedId(null);
@@ -616,12 +632,26 @@ export default function App() {
     setToast({ tone: 'success', message: 'Diseño creado.' });
   }
 
-  function handleSaveDesign() {
+  async function handleSaveDesign() {
     const current = designs.find((entry) => entry.id === activeDesignId);
     const record: DesignRecord = current
       ? { ...current, config, updatedAt: new Date().toISOString() }
       : { ...createDesign(`Diseño ${designs.length + 1}`, config) };
-    const result = saveDesign(record);
+
+    let externalImage = false;
+    if (imageStoreAvailable && config.image) {
+      try {
+        await saveDesignImage(record.id, config.image);
+        externalImage = true;
+      } catch {
+        externalImage = false;
+      }
+    } else if (imageStoreAvailable && !config.image) {
+      await deleteDesignImage(record.id);
+      externalImage = true;
+    }
+
+    const result = saveDesign(record, undefined, { externalImage });
     setDesigns(listDesigns());
     if (!result.ok) {
       setToast({
@@ -653,6 +683,7 @@ export default function App() {
 
   function handleDeleteDesign(id: string) {
     deleteDesign(id);
+    void deleteDesignImage(id);
     setDesigns(listDesigns());
     if (activeDesignId === id) {
       setActiveDesignId(null);

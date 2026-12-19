@@ -1,7 +1,9 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { LayoutGrid, Plus, Trash2, Pencil } from 'lucide-react';
 import type { DesignRecord } from '../domain/designs';
 import { prepareDocument } from '../domain/document';
+import { isImageStoreAvailable, loadDesignImage } from '../domain/imageStore';
+import type { BackgroundImage } from '../domain/types';
 import { PagePreview } from './PagePreview';
 
 function formatDate(iso: string): string {
@@ -16,8 +18,18 @@ function formatDate(iso: string): string {
   });
 }
 
-function DesignThumb({ design }: { design: DesignRecord }) {
-  const prepared = useMemo(() => prepareDocument(design.config), [design.config]);
+function DesignThumb({
+  design,
+  image,
+}: {
+  design: DesignRecord;
+  image: BackgroundImage | null;
+}) {
+  const config = useMemo(
+    () => (image ? { ...design.config, image } : design.config),
+    [design.config, image],
+  );
+  const prepared = useMemo(() => prepareDocument(config), [config]);
   const { widthMm, heightMm } = design.config.card;
   return (
     <span
@@ -35,6 +47,40 @@ function DesignThumb({ design }: { design: DesignRecord }) {
   );
 }
 
+/** Loads the background images that live in IndexedDB, keyed by design id. */
+function useDesignImages(designs: DesignRecord[]): Record<string, BackgroundImage> {
+  const [images, setImages] = useState<Record<string, BackgroundImage>>({});
+  const pending = designs
+    .filter((design) => design.imageStore === 'indexeddb' && design.hasImage)
+    .map((design) => design.id)
+    .join('|');
+
+  useEffect(() => {
+    if (!pending || !isImageStoreAvailable()) return;
+    let active = true;
+    const ids = pending.split('|');
+    Promise.all(
+      ids.map((id) =>
+        loadDesignImage(id)
+          .then((image) => [id, image] as const)
+          .catch(() => [id, null] as const),
+      ),
+    ).then((entries) => {
+      if (!active) return;
+      const next: Record<string, BackgroundImage> = {};
+      for (const [id, image] of entries) {
+        if (image) next[id] = image;
+      }
+      setImages(next);
+    });
+    return () => {
+      active = false;
+    };
+  }, [pending]);
+
+  return images;
+}
+
 export function DesignsView({
   designs,
   onCreate,
@@ -46,6 +92,7 @@ export function DesignsView({
   onOpen: (id: string) => void;
   onDelete: (id: string) => void;
 }) {
+  const images = useDesignImages(designs);
   return (
     <div className="designs-view">
       <div className="designs-head">
@@ -90,7 +137,7 @@ export function DesignsView({
                 onClick={() => onOpen(design.id)}
                 aria-label={`Editar el diseño ${design.name}`}
               >
-                <DesignThumb design={design} />
+                <DesignThumb design={design} image={images[design.id] ?? null} />
                 <span className="design-name">{design.name}</span>
                 <span className="design-meta">
                   {design.config.card.widthMm} × {design.config.card.heightMm} mm

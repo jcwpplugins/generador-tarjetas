@@ -175,4 +175,42 @@ describe('saved designs', () => {
     expect(result.ok).toBe(false);
     expect(result.error).toBeTruthy();
   });
+
+  it('keeps the image out of localStorage when it lives in IndexedDB', () => {
+    const storage = new MemoryStorage();
+    const design = designWith('Con fondo externo');
+    const withImage: DesignRecord = {
+      ...design,
+      config: {
+        ...design.config,
+        image: {
+          dataUrl: 'data:image/png;base64,AAAA',
+          mimeType: 'image/png',
+          widthPx: 10,
+          heightPx: 10,
+          fileName: 'fondo.png',
+          sizeBytes: 4,
+        },
+      },
+    };
+
+    const result = saveDesign(withImage, storage, { externalImage: true });
+    expect(result.ok).toBe(true);
+    expect(result.imageOmitted).toBe(false);
+
+    const stored = listDesigns(storage)[0];
+    expect(stored.config.image).toBeNull();
+    expect(stored.imageStore).toBe('indexeddb');
+    expect(stored.hasImage).toBe(true);
+    expect(storage.getItem(DESIGNS_KEY)).not.toContain('data:image/png');
+  });
+
+  it('records that an external design has no image', () => {
+    const storage = new MemoryStorage();
+    saveDesign(designWith('Sin fondo'), storage, { externalImage: true });
+
+    const stored = listDesigns(storage)[0];
+    expect(stored.imageStore).toBe('indexeddb');
+    expect(stored.hasImage).toBe(false);
+  });
 });

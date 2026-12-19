@@ -28,6 +28,15 @@ export interface DesignRecord {
   config: AppConfig;
   /** True when the background image was left out to fit the quota. */
   imageOmitted: boolean;
+  /** 'indexeddb' when the background image lives outside localStorage. */
+  imageStore?: 'inline' | 'indexeddb';
+  /** With `imageStore: 'indexeddb'`, whether an image should be restored. */
+  hasImage?: boolean;
+}
+
+export interface SaveDesignOptions {
+  /** Leave the image out of localStorage because it lives in IndexedDB. */
+  externalImage?: boolean;
 }
 
 interface DesignsPayload {
@@ -87,6 +96,8 @@ function sanitizeDesign(raw: unknown, index: number): DesignRecord | null {
     updatedAt: sanitizeDate(raw.updatedAt, createdAt),
     config: sanitizeConfig(raw.config),
     imageOmitted: raw.imageOmitted === true,
+    imageStore: raw.imageStore === 'indexeddb' ? 'indexeddb' : 'inline',
+    hasImage: raw.hasImage === true,
   };
 }
 
@@ -151,6 +162,7 @@ export function findDesign(
 export function saveDesign(
   design: DesignRecord,
   storage: Storage | null = getStorage(),
+  options: SaveDesignOptions = {},
 ): SaveDesignResult {
   if (!storage) {
     return {
@@ -161,6 +173,30 @@ export function saveDesign(
   }
 
   const existing = readPayload(storage);
+
+  if (options.externalImage) {
+    const record: DesignRecord = {
+      ...design,
+      config: { ...design.config, image: null },
+      imageOmitted: false,
+      imageStore: 'indexeddb',
+      hasImage: design.config.image !== null,
+    };
+    const next = existing.filter((entry) => entry.id !== record.id);
+    next.push(record);
+    try {
+      writePayload(storage, next);
+      return { ok: true, imageOmitted: false };
+    } catch (error) {
+      return {
+        ok: false,
+        imageOmitted: false,
+        error:
+          error instanceof Error ? error.message : 'No se pudo guardar el diseño.',
+      };
+    }
+  }
+
   const imageTooLarge =
     design.config.image !== null &&
     design.config.image.dataUrl.length > MAX_PERSISTED_IMAGE_CHARS;
@@ -173,6 +209,8 @@ export function saveDesign(
       ...design,
       config: keepImage ? design.config : { ...design.config, image: null },
       imageOmitted: !keepImage && design.config.image !== null,
+      imageStore: 'inline',
+      hasImage: keepImage && design.config.image !== null,
     };
     const next = existing.filter((entry) => entry.id !== record.id);
     next.push(record);

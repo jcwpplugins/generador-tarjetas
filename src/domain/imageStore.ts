@@ -74,7 +74,9 @@ export async function saveStoredImage(
 ): Promise<void> {
   if (!factory) throw new Error('IndexedDB no está disponible.');
   if (image) {
-    await run(factory, 'readwrite', (store) => store.put({ ...image }, IMAGE_KEY));
+    await run(factory, 'readwrite', (store) =>
+      store.put({ ...image }, IMAGE_KEY),
+    );
   } else {
     await run(factory, 'readwrite', (store) => store.delete(IMAGE_KEY));
   }
@@ -85,7 +87,9 @@ export async function loadStoredImage(
   factory: IDBFactory | null = defaultFactory(),
 ): Promise<BackgroundImage | null> {
   if (!factory) return null;
-  const raw = await run<unknown>(factory, 'readonly', (store) => store.get(IMAGE_KEY));
+  const raw = await run<unknown>(factory, 'readonly', (store) =>
+    store.get(IMAGE_KEY),
+  );
   return sanitizeImage(raw);
 }
 
@@ -97,5 +101,49 @@ export async function clearStoredImage(
     await saveStoredImage(null, factory);
   } catch {
     // Ignore: a blocked storage must not break the reset.
+  }
+}
+
+/**
+ * Background image of a saved design. Designs keep their image here so the
+ * `localStorage` entry stays small and never hits the ~5 MB quota.
+ */
+function designImageKey(designId: string): string {
+  return `design:${designId}`;
+}
+
+export async function saveDesignImage(
+  designId: string,
+  image: BackgroundImage | null,
+  factory: IDBFactory | null = defaultFactory(),
+): Promise<void> {
+  if (!factory) throw new Error('IndexedDB no está disponible.');
+  const key = designImageKey(designId);
+  if (image) {
+    await run(factory, 'readwrite', (store) => store.put({ ...image }, key));
+  } else {
+    await run(factory, 'readwrite', (store) => store.delete(key));
+  }
+}
+
+export async function loadDesignImage(
+  designId: string,
+  factory: IDBFactory | null = defaultFactory(),
+): Promise<BackgroundImage | null> {
+  if (!factory) return null;
+  const key = designImageKey(designId);
+  const raw = await run<unknown>(factory, 'readonly', (store) => store.get(key));
+  return sanitizeImage(raw);
+}
+
+export async function deleteDesignImage(
+  designId: string,
+  factory: IDBFactory | null = defaultFactory(),
+): Promise<void> {
+  if (!factory) return;
+  try {
+    await saveDesignImage(designId, null, factory);
+  } catch {
+    // Ignore: a blocked storage must not break deleting a design.
   }
 }
